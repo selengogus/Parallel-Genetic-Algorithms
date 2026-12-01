@@ -1,1 +1,320 @@
-# Parallel-Genetic-Algorithms
+# Parallel Genetic Algorithms
+
+Running genetic algorithms (GAs) in parallel on multiple processors/machines and applying them to three optimization problems.
+
+---
+
+## 1. Project overview
+
+A genetic algorithm is a population-based metaheuristic: it keeps a set of candidate solutions, selects good ones, recombines and mutates them, and repeats for many generations. GAs are **naturally parallel** because:
+
+- every individual's fitness can be evaluated independently, and
+- the population can be split into sub-populations that evolve on their own.
+
+This project will:
+
+1. implement a **sequential GA** as the baseline,
+2. implement **two parallel GA models**: master–worker (global) and island (coarse-grained),
+3. apply all versions to **three optimization problems** with different encodings,
+4. measure **performance** (speedup, efficiency, scalability) and **solution quality**, and compare the models.
+
+### Research questions
+
+- **RQ1 – Speed:** How much faster do the parallel models run as the number of processors `p` grows (speedup, efficiency)?
+- **RQ2 – Quality:** Does parallelization change solution quality? (The island model changes the search dynamics itself, not only the speed.)
+- **RQ3 – Problem dependence:** How does the cost of the fitness function affect which parallel model works best?
+- **RQ4 – Island parameters:** How do migration interval, migration rate and topology affect quality and speed?
+
+---
+
+## 2. Formal definitions
+
+### 2.1 Optimization problem
+
+An optimization problem is a pair `(S, f)` where `S` is the search space and `f : S → ℝ` is the objective. We look for
+
+```
+x* = argmin_{x ∈ S} f(x)      (or argmax, for maximization problems)
+```
+
+Constraints restrict `S` to a feasible subset `F ⊆ S`.
+
+### 2.2 Genetic algorithm
+
+A GA is the tuple
+
+```
+GA = (Enc, P₀, N, fit, Sel, Cx, Mut, Rep, p_c, p_m, Stop)
+```
+
+| Symbol | Meaning |
+|---|---|
+| `Enc` | encoding: how a solution is represented as a chromosome (real vector, permutation, bit string) |
+| `N` | population size |
+| `P₀` | initial population (random or heuristic) |
+| `fit` | fitness function derived from `f` (plus penalty or repair for constraints) |
+| `Sel` | selection operator (tournament selection, size `k`) |
+| `Cx` | crossover operator, applied with probability `p_c` |
+| `Mut` | mutation operator, applied with probability `p_m` |
+| `Rep` | replacement strategy (generational + elitism `e`) |
+| `Stop` | stopping criterion (max generations `G`, or max fitness evaluations, or time limit) |
+
+**Generic loop (sequential GA):**
+
+```
+P ← initialize(N)
+evaluate(P)
+for g = 1 … G:
+    parents   ← Sel(P)
+    offspring ← Mut(Cx(parents, p_c), p_m)
+    evaluate(offspring)                 ← most expensive step, parallelized in Model A
+    P ← Rep(P, offspring, elitism e)
+return best(P)
+```
+
+### 2.3 Parallel models
+
+**Model A — Master–worker (global parallel GA)**
+One population. The master runs selection, crossover and mutation; fitness evaluation is split across `p` workers.
+
+- Search behaviour is **identical** to the sequential GA (same results for the same seed); only speed changes.
+- Expected speedup is limited by Amdahl's law:
+  `S(p) ≤ 1 / ((1 − φ) + φ/p)`, where `φ` = fraction of time spent in fitness evaluation.
+- Works well when fitness is **expensive**; communication overhead dominates when fitness is cheap.
+
+**Model B — Island model (coarse-grained / distributed GA)**
+The population is split into `p` islands of size `N/p`. Each island runs its own GA on its own processor. Every `M` generations, islands **migrate** individuals:
+
+| Parameter | Symbol | Values to test |
+|---|---|---|
+| Migration interval | `M` | 5, 10, 25, 50 generations |
+| Migration rate | `r` | 1, 2, 5 individuals (or 1–10% of the island) |
+| Topology | `T` | ring, fully connected, random |
+| Policy | — | send best `r`, replace worst `r` |
+| Sync | — | synchronous (all islands migrate at the same generation) |
+
+- Communication is **rare**, so it scales well even with cheap fitness.
+- It changes the search: islands keep diversity and can avoid premature convergence, so quality may **improve**, not just speed.
+
+**(Optional) Model C — Cellular GA:** individuals on a 2-D grid, each mating only with neighbours. Only if time allows.
+
+### 2.4 Performance metrics
+
+| Metric | Definition |
+|---|---|
+| Wall-clock time | `T_p` = time to finish with `p` processors |
+| Speedup | `S(p) = T₁ / T_p` (T₁ = sequential GA) |
+| Efficiency | `E(p) = S(p) / p` |
+| Best / mean fitness | over `R` independent runs |
+| Optimality gap | `gap = (f_found − f*) / f* × 100%` when the optimum `f*` is known |
+| Convergence curve | best fitness vs. generation and vs. wall-clock time |
+| Time-to-target | time needed to reach a given solution quality |
+| Success rate | % of runs that reach the optimum or a target value |
+
+**Fair comparison rule:** compare models with the **same total budget**, meaning the same total number of fitness evaluations (and, separately, the same wall-clock time).
+
+---
+
+## 3. The three optimization problems
+
+The three problems use **three different encodings**, so the GA framework has to be generic.
+
+### Problem 1 — Rastrigin function (continuous)
+
+```
+minimize  f(x) = 10n + Σ_{i=1}^{n} [ x_i² − 10 cos(2π x_i) ]
+subject to x_i ∈ [−5.12, 5.12],  i = 1…n
+optimum:  f(0,…,0) = 0
+```
+
+- **Why:** highly multimodal (many local minima). It is a standard test of whether a GA escapes local optima, which suits the island model.
+- **Encoding:** real vector of length `n` (n = 30, 50, 100).
+- **Operators:** SBX or BLX-α crossover, Gaussian mutation, clamping to bounds.
+- **Fitness cost:** cheap → expect Model A to scale poorly. That is a useful finding.
+
+### Problem 2 — Travelling Salesman Problem (permutation, combinatorial)
+
+```
+Given cities 1…n and distances d(i, j):
+minimize  f(π) = Σ_{i=1}^{n−1} d(π_i, π_{i+1}) + d(π_n, π_1)
+over all permutations π of {1, …, n}
+```
+
+- **Why:** classic NP-hard problem; known optimal tours exist for benchmarks.
+- **Instances:** TSPLIB, e.g. `berlin52` (opt 7542), `kroA100` (opt 21282), `ch150` (opt 6528), plus one larger instance (e.g. `pr1002`) for scalability.
+- **Encoding:** permutation.
+- **Operators:** Order Crossover (OX) or PMX; swap / inversion (2-opt style) mutation.
+- **Fitness cost:** O(n), grows with instance size.
+
+### Problem 3 — 0/1 Knapsack (binary, constrained)
+
+```
+Given items i = 1…n with value v_i, weight w_i, capacity W:
+maximize  f(x) = Σ v_i x_i
+subject to Σ w_i x_i ≤ W,   x_i ∈ {0, 1}
+```
+
+- **Why:** a constrained problem, which shows how the GA handles infeasible solutions.
+- **Instances:** generated instances (uncorrelated, weakly correlated, strongly correlated; n = 100, 500, 1000, following Pisinger's generators). The exact optimum is computed with dynamic programming for the gap.
+- **Encoding:** bit string.
+- **Operators:** uniform or one-point crossover, bit-flip mutation.
+- **Constraint handling:** **repair** (remove items with the lowest value/weight ratio until feasible). Compare with a penalty function if time allows.
+
+> **Optional swap:** one problem could be replaced with **University Exam Timetabling** (graph-colouring style, Toronto/Carter dataset). Check with the instructor first whether reusing work from another course project is allowed.
+
+---
+
+## 4. Technology stack
+
+| Part | Choice | Reason |
+|---|---|---|
+| Language | Python 3.11+ | fast to develop, good libraries |
+| Numerics | NumPy (+ Numba for hot fitness functions) | vectorized fitness, avoids slow pure-Python loops |
+| Shared-memory parallelism | `multiprocessing` / `concurrent.futures` | multiple cores on one machine; processes avoid the GIL |
+| Distributed parallelism | `mpi4py` + OpenMPI | multiple machines; island migration through `send/recv` |
+| Experiments | YAML config files + a runner script | reproducible runs |
+| Analysis | pandas, matplotlib, SciPy (Wilcoxon / Mann–Whitney tests) | plots + statistical significance |
+| Testing | pytest | correctness of operators |
+
+*Alternative if raw speed becomes the main goal:* C++ with OpenMP (shared memory) + MPI (distributed). This is faster but much more work. Python is the recommended choice.
+
+---
+
+## 5. Repository structure
+
+```
+parallel-ga/
+├── README.md
+├── requirements.txt
+├── configs/                  # YAML experiment configs
+├── data/
+│   ├── tsp/                  # TSPLIB instances
+│   └── knapsack/             # generated instances + known optima
+├── src/pga/
+│   ├── core/
+│   │   ├── ga.py             # sequential GA engine
+│   │   ├── operators.py      # selection, crossover, mutation (per encoding)
+│   │   └── population.py
+│   ├── problems/
+│   │   ├── base.py           # Problem interface: encode, evaluate, random_solution
+│   │   ├── rastrigin.py
+│   │   ├── tsp.py
+│   │   └── knapsack.py
+│   ├── parallel/
+│   │   ├── master_worker.py  # Model A
+│   │   ├── island_mp.py      # Model B, multiprocessing (1 machine)
+│   │   └── island_mpi.py     # Model B, MPI (multiple machines)
+│   └── utils/                # seeding, logging, timing
+├── experiments/
+│   ├── run.py                # runs a config, writes results CSV
+│   └── analyze.py            # tables, plots, statistical tests
+├── results/                  # raw CSVs + figures
+├── tests/
+└── report/
+```
+
+**Key design idea:** a `Problem` interface (`random_solution()`, `evaluate(x)`, `crossover`, `mutate`). Every GA engine (sequential, master–worker, island) works with any problem, so 3 models × 3 problems takes no extra code.
+
+---
+
+## 6. Experimental design
+
+**General settings**
+- `R = 30` independent runs per configuration (different seeds), so the statistical tests are meaningful.
+- Processor counts: `p ∈ {1, 2, 4, 8, 16}` (as far as the hardware allows).
+- Same total population `N` and same total evaluation budget across models.
+- Record the hardware (CPU model, cores, RAM, network) in the report.
+
+**Experiments**
+
+| # | Experiment | Answers |
+|---|---|---|
+| E1 | Tune the sequential GA on each problem (N, p_c, p_m, k) | baseline parameters |
+| E2 | Master–worker speedup & efficiency vs. `p` | RQ1, RQ3 |
+| E3 | Island model speedup & efficiency vs. `p` | RQ1 |
+| E4 | Quality: sequential vs. master–worker vs. island (same budget) | RQ2 |
+| E5 | Island parameter study: `M`, `r`, topology | RQ4 |
+| E6 | Effect of fitness cost: vary problem size (n) or add artificial delay | RQ3 |
+| E7 | *(optional)* Multi-machine MPI run vs. single machine | scalability |
+
+**Outputs:** speedup/efficiency plots, convergence curves, box plots of final fitness, a results table (mean ± std, best, gap), and Wilcoxon tests (α = 0.05).
+
+---
+
+## 7. Step-by-step roadmap
+
+### Phase 0 — Setup
+- [ ] Create the GitHub repo, folder structure, `requirements.txt`, virtual env
+- [ ] Install OpenMPI + mpi4py and check with a "hello world" MPI script
+- [ ] Download TSPLIB instances; write the knapsack instance generator + DP solver for optima
+
+### Phase 1 — Sequential GA (the foundation)
+- [ ] `Problem` interface + Rastrigin, TSP, Knapsack implementations
+- [ ] Operators for real, permutation and binary encodings
+- [ ] Sequential GA engine with elitism, seeding and logging per generation
+- [ ] Unit tests: permutation operators keep valid permutations, knapsack repair is always feasible, etc.
+- [ ] Sanity check: GA reaches near-optimal values on small instances (berlin52, Rastrigin n=10)
+
+### Phase 2 — Master–worker model (Model A)
+- [ ] Parallel fitness evaluation with a process pool (batching individuals into chunks)
+- [ ] Verify: same seed → same result as the sequential GA
+- [ ] Measure time split (fitness vs. GA operators vs. communication) to estimate `φ`
+
+### Phase 3 — Island model (Model B)
+- [ ] Island model with `multiprocessing` (one process per island, queues for migration)
+- [ ] Configurable topology, interval, rate, policy
+- [ ] MPI version (`island_mpi.py`) for multiple machines
+- [ ] Verify: with `M = ∞` (no migration) islands behave as independent GAs
+
+### Phase 4 — Experiment framework
+- [ ] YAML configs + `run.py` that writes one CSV row per run
+- [ ] Batch scripts for all experiments (E1–E6)
+- [ ] `analyze.py`: plots, tables, statistical tests
+
+### Phase 5 — Run experiments
+- [ ] E1 tuning → fix parameters
+- [ ] E2–E6 (run long batches overnight)
+- [ ] E7 on multiple machines if available (lab PCs / cloud VMs)
+
+### Phase 6 — Analysis & report
+- [ ] Interpret results against RQ1–RQ4
+- [ ] Discuss Amdahl's law, communication overhead, and why the island model can beat the sequential GA on quality
+- [ ] Write the report: intro, background, method, implementation, experiments, results, discussion, conclusion
+- [ ] Prepare presentation slides + a short demo
+
+### Phase 7 — Final polish
+- [ ] Clean code, docstrings, final README with "how to run"
+- [ ] Make sure every figure in the report can be regenerated with one command
+
+---
+
+## 8. Risks and mitigations
+
+| Risk | Mitigation |
+|---|---|
+| Master–worker shows no speedup (fitness too cheap) | Expected and worth discussing; show it with E6 by increasing fitness cost |
+| Python too slow | Vectorize with NumPy, JIT with Numba; keep the GA logic simple |
+| MPI setup problems on multiple machines | Do everything with `multiprocessing` first; MPI is an extension |
+| Too many experiment combinations | Run the full parameter study (E5) on one problem only |
+| Non-reproducible results | Fixed seeds per run and per island; log all configs |
+
+---
+
+## 9. How to run *(filled in during implementation)*
+
+```bash
+pip install -r requirements.txt
+python experiments/run.py --config configs/tsp_island.yaml
+mpiexec -n 8 python -m pga.parallel.island_mpi --config configs/tsp_island.yaml
+python experiments/analyze.py --results results/
+```
+
+---
+
+## 10. References (starting points)
+
+- E. Cantú-Paz, *Efficient and Accurate Parallel Genetic Algorithms*, Kluwer, 2000.
+- E. Alba & M. Tomassini, "Parallelism and evolutionary algorithms," *IEEE Trans. Evolutionary Computation*, 6(5), 2002.
+- D. E. Goldberg, *Genetic Algorithms in Search, Optimization and Machine Learning*, 1989.
+- G. Reinelt, "TSPLIB — A traveling salesman problem library," *ORSA J. Computing*, 1991.
+- D. Pisinger, "Where are the hard knapsack problems?", *Computers & Operations Research*, 2005.
