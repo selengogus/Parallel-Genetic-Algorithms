@@ -1,0 +1,20 @@
+# Model A, local processes. Same GA settings and seed as tsp_berlin52_seq.yaml
+# ⇒ same best tour. Fitness is cheap here, so expect little or no speedup.
+model: master_worker
+problem: tsp
+problem_params:
+  instance: berlin52
+  path: data/tsp/berlin52.tsp
+  known_optimum: 7542
+ga:
+  population_size: 80
+  generations: 150
+  crossover_prob: 0.9
+  mutation_prob: 0.25
+  tournament_size: 3
+  elitism: 2
+  seed: 1
+parallel:
+  backend: process
+  workers: 2
+  chunks_per_worker: 1
