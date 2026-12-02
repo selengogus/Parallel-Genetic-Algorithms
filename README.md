@@ -244,19 +244,20 @@ parallel-ga/
 ## 7. Step-by-step roadmap
 
 ### Phase 0 — Setup
-- [ ] Create the GitHub repo, folder structure, `requirements.txt`, virtual env
-- [ ] Install OpenMPI + mpi4py and check with a "hello world" MPI script
-- [ ] Download TSPLIB instances; write the knapsack instance generator + DP solver for optima
+- [x] Create the GitHub repo, folder structure, `requirements.txt`, virtual env
+- [ ] Install OpenMPI + mpi4py and check with a "hello world" MPI script *(deferred; course uses FastAPI for multi-machine. Do not block on MPI.)*
+- [x] Download TSPLIB instances; write the knapsack instance generator + DP solver for optima
 
 ### Phase 1 — Sequential GA (the foundation)
-- [ ] `Problem` interface + Rastrigin, TSP, Knapsack implementations
-- [ ] Operators for real, permutation and binary encodings
-- [ ] Sequential GA engine with elitism, seeding and logging per generation
-- [ ] Unit tests: permutation operators keep valid permutations, knapsack repair is always feasible, etc.
-- [ ] Sanity check: GA reaches near-optimal values on small instances (berlin52, Rastrigin n=10)
+- [x] `Problem` interface + Rastrigin, TSP, Knapsack implementations
+- [x] Operators for real, permutation and binary encodings
+- [x] Sequential GA engine with elitism, seeding and logging per generation
+- [x] Unit tests: permutation operators keep valid permutations, knapsack repair is always feasible, etc.
+- [x] Sanity check: GA reaches near-optimal values on small instances (berlin52, Rastrigin n=10)
 
-### Phase 2 — Master–worker model (Model A)
+### Phase 2 — Master–worker model (Model A) *(person 2)*
 - [ ] Parallel fitness evaluation with a process pool (batching individuals into chunks)
+- [ ] FastAPI coordinator + workers so fitness batches can run on other processes/machines (course)
 - [ ] Verify: same seed → same result as the sequential GA
 - [ ] Measure time split (fitness vs. GA operators vs. communication) to estimate `φ`
 
@@ -300,14 +301,29 @@ parallel-ga/
 
 ---
 
-## 9. How to run *(filled in during implementation)*
+## 9. How to run (Phase 1 — sequential GA)
+
+Python 3.11+ (tested on 3.14). From the repo root:
 
 ```bash
+python3 -m venv .venv          # if this fails on Homebrew: uv venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-python experiments/run.py --config configs/tsp_island.yaml
-mpiexec -n 8 python -m pga.parallel.island_mpi --config configs/tsp_island.yaml
-python experiments/analyze.py --results results/
+pip install -e .
+
+# unit + sanity tests
+pytest
+
+# sequential runs
+python experiments/run.py --config configs/rastrigin_seq.yaml
+python experiments/run.py --config configs/tsp_berlin52_seq.yaml
+python experiments/run.py --config configs/knapsack_seq.yaml
+
+# regenerate small knapsack JSON instances
+python -c "from pathlib import Path; from pga.problems.knapsack import write_sample_instances; write_sample_instances(Path('data/knapsack'))"
 ```
+
+Phase 2+ (not implemented yet): FastAPI master–worker, island model, `experiments/analyze.py`. Island MPI is optional and not required to start Phase 2.
 
 ---
 
@@ -318,3 +334,4 @@ python experiments/analyze.py --results results/
 - D. E. Goldberg, *Genetic Algorithms in Search, Optimization and Machine Learning*, 1989.
 - G. Reinelt, "TSPLIB — A traveling salesman problem library," *ORSA J. Computing*, 1991.
 - D. Pisinger, "Where are the hard knapsack problems?", *Computers & Operations Research*, 2005.
+- U. Cetin & Y. E. Gundogmus, "Feature Selection with Evolving, Fast and Slow Using Two Parallel Genetic Algorithms," arXiv:2005.05268. (course Project 2; implement after the island model.)
