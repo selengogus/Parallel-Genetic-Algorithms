@@ -1,0 +1,15 @@
+model: sequential
+problem: knapsack
+problem_params:
+  n: 30
+  correlation: uncorrelated
+  R: 100
+  instance_seed: 0
+ga:
+  population_size: 60
+  generations: 80
+  crossover_prob: 0.9
+  mutation_prob: 0.05
+  tournament_size: 3
+  elitism: 2
+  seed: 1

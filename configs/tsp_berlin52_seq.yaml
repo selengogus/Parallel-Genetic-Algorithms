@@ -1,0 +1,14 @@
+model: sequential
+problem: tsp
+problem_params:
+  instance: berlin52
+  path: data/tsp/berlin52.tsp
+  known_optimum: 7542
+ga:
+  population_size: 80
+  generations: 150
+  crossover_prob: 0.9
+  mutation_prob: 0.25
+  tournament_size: 3
+  elitism: 2
+  seed: 1

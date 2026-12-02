@@ -1,0 +1,4 @@
+# Phase 1 (sequential GA). FastAPI lands in Phase 2; mpi4py is optional later.
+numpy>=1.26
+pyyaml>=6.0
+pytest>=8.0
