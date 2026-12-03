@@ -1,4 +1,15 @@
-from pga.core.ga import GAConfig, GAResult, run_sequential
+from pga.core.evaluation import EvalStats, Evaluator, SerialEvaluator, split_chunks
+from pga.core.ga import GAConfig, GAResult, evolve, run_sequential
 from pga.core.population import Population
 
-__all__ = ["GAConfig", "GAResult", "Population", "run_sequential"]
+__all__ = [
+    "EvalStats",
+    "Evaluator",
+    "GAConfig",
+    "GAResult",
+    "Population",
+    "SerialEvaluator",
+    "evolve",
+    "run_sequential",
+    "split_chunks",
+]

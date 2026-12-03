@@ -26,10 +26,12 @@ Loop::
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 
 import numpy as np
 
+from pga.core.evaluation import Evaluator, SerialEvaluator
 from pga.core.operators import tournament_indices
 from pga.core.population import Population
 from pga.problems.base import Problem
@@ -77,6 +79,7 @@ class GAResult:
     problem_name: str
     seed: int
     population: Population = field(repr=False)
+    timings: dict = field(default_factory=dict)
 
     @property
     def best_per_generation(self) -> list[float]:
@@ -94,9 +97,15 @@ def _record(generation: int, pop: Population, n_evaluations: int) -> GenerationR
     )
 
 
-def initialize_population(problem: Problem, config: GAConfig, rng: np.random.Generator) -> Population:
+def initialize_population(
+    problem: Problem,
+    config: GAConfig,
+    rng: np.random.Generator,
+    evaluator: Evaluator | None = None,
+) -> Population:
     chromosomes = [problem.repair(problem.random_solution(rng)) for _ in range(config.population_size)]
-    objectives = problem.evaluate_many(chromosomes)
+    evaluator = evaluator or SerialEvaluator(problem)
+    objectives = evaluator.evaluate(chromosomes)
     fitnesses = problem.fitness_many(objectives)
     return Population(chromosomes, objectives, fitnesses)
 
@@ -124,24 +133,41 @@ def _breed_offspring(
 
 
 def run_sequential(problem: Problem, config: GAConfig | None = None) -> GAResult:
-    """Run the sequential generational GA. Same seed ⇒ same result on one machine.
+    """Run the sequential generational GA. Same seed ⇒ same result on one machine."""
+    return evolve(problem, config, SerialEvaluator(problem))
 
-    Elites are copied with their cached objective; only the ``N-e`` offspring
-    are evaluated each generation (the step later parallelised in Model A).
+
+def evolve(
+    problem: Problem,
+    config: GAConfig | None = None,
+    evaluator: Evaluator | None = None,
+) -> GAResult:
+    """Generational GA with a pluggable fitness evaluator.
+
+    The master does selection, crossover, mutation, repair and replacement.
+    ``evaluator.evaluate`` is the only step that may run elsewhere
+    (Model A, README §2.3). Elites are copied with their cached objective;
+    only the ``N-e`` offspring are evaluated each generation.
+
+    The evaluator never uses ``rng``, so the result depends only on the seed,
+    not on the backend or the number of workers.
     """
     cfg = config or GAConfig()
     cfg.validate()
+    evaluator = evaluator or SerialEvaluator(problem)
     rng = make_rng(cfg.seed)
     timer = Timer().start()
 
-    pop = initialize_population(problem, cfg, rng)
+    pop = initialize_population(problem, cfg, rng, evaluator)
     n_eval = cfg.population_size
     history = [_record(0, pop, n_eval)]
     n = cfg.population_size
     e = cfg.elitism
     n_off = n - e
+    breed_seconds = 0.0
 
     for g in range(1, cfg.generations + 1):
+        t_breed = time.perf_counter()
         if e:
             elite_idx = np.argpartition(pop.fitnesses, -e)[-e:]
             elite_chrom = [pop.chromosomes[int(i)].copy() for i in elite_idx]
@@ -151,7 +177,9 @@ def run_sequential(problem: Problem, config: GAConfig | None = None) -> GAResult
             elite_chrom, elite_obj, elite_fit = [], np.empty(0), np.empty(0)
 
         offspring = _breed_offspring(problem, pop, cfg, rng, n_off)
-        off_obj = problem.evaluate_many(offspring)
+        breed_seconds += time.perf_counter() - t_breed
+
+        off_obj = evaluator.evaluate(offspring)  # ← the parallel step in Model A
         off_fit = problem.fitness_many(off_obj)
         n_eval += n_off
 
@@ -161,15 +189,26 @@ def run_sequential(problem: Problem, config: GAConfig | None = None) -> GAResult
         pop = Population(chromosomes, objectives, fitnesses)
         history.append(_record(g, pop, n_eval))
 
+    total = timer.elapsed
+    stats = evaluator.stats
+    timings = {
+        "total_seconds": total,
+        "breed_seconds": breed_seconds,
+        **stats.as_dict(),
+        # φ = share of wall time spent waiting for fitness (Amdahl, README §2.3)
+        "phi": stats.wall_seconds / total if total > 0 else 0.0,
+    }
+
     return GAResult(
         best_chromosome=pop.best_chromosome().copy(),
         best_objective=pop.best_objective(),
         best_fitness=pop.best_fitness(),
         history=history,
         n_evaluations=n_eval,
-        wall_seconds=timer.elapsed,
+        wall_seconds=total,
         config=cfg,
         problem_name=problem.name,
         seed=cfg.seed,
         population=pop,
+        timings=timings,
     )

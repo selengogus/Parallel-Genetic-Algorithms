@@ -256,10 +256,11 @@ parallel-ga/
 - [x] Sanity check: GA reaches near-optimal values on small instances (berlin52, Rastrigin n=10)
 
 ### Phase 2 — Master–worker model (Model A) *(person 2)*
-- [ ] Parallel fitness evaluation with a process pool (batching individuals into chunks)
-- [ ] FastAPI coordinator + workers so fitness batches can run on other processes/machines (course)
-- [ ] Verify: same seed → same result as the sequential GA
-- [ ] Measure time split (fitness vs. GA operators vs. communication) to estimate `φ`
+- [x] Parallel fitness evaluation with a process pool (batching individuals into chunks) → `ProcessPoolEvaluator`
+- [x] FastAPI coordinator + workers so fitness batches can run on other processes/machines (course) → `http_worker.py` + `HttpEvaluator`
+- [x] Verify: same seed → same result as the sequential GA (tests for both backends, all 3 problems)
+- [x] Measure time split (fitness vs. GA operators vs. communication) to estimate `φ` → `result.timings`
+- [x] Expensive-fitness option (`eval_cost_ms`) + quick speedup benchmark (`bench_master_worker.py`)
 
 ### Phase 3 — Island model (Model B)
 - [ ] Island model with `multiprocessing` (one process per island, queues for migration)
@@ -301,9 +302,9 @@ parallel-ga/
 
 ---
 
-## 9. How to run (Phase 1 — sequential GA)
+## 9. How to run
 
-Python 3.11+ (tested on 3.14). From the repo root:
+Python 3.11+ (tested on 3.13 and 3.14). From the repo root:
 
 ```bash
 python3 -m venv .venv          # if this fails on Homebrew: uv venv .venv
@@ -311,10 +312,13 @@ source .venv/bin/activate
 pip install -r requirements.txt
 pip install -e .
 
-# unit + sanity tests
+# unit + sanity + master–worker tests
 pytest
+```
 
-# sequential runs
+### Phase 1 — sequential GA
+
+```bash
 python experiments/run.py --config configs/rastrigin_seq.yaml
 python experiments/run.py --config configs/tsp_berlin52_seq.yaml
 python experiments/run.py --config configs/knapsack_seq.yaml
@@ -323,7 +327,47 @@ python experiments/run.py --config configs/knapsack_seq.yaml
 python -c "from pathlib import Path; from pga.problems.knapsack import write_sample_instances; write_sample_instances(Path('data/knapsack'))"
 ```
 
-Phase 2+ (not implemented yet): FastAPI master–worker, island model, `experiments/analyze.py`. Island MPI is optional and not required to start Phase 2.
+### Phase 2 — master–worker (Model A)
+
+**Local processes** (`parallel.backend: process`):
+
+```bash
+python experiments/run.py --config configs/tsp_berlin52_mw.yaml               # cheap fitness
+python experiments/run.py --config configs/rastrigin_mw_costly.yaml --workers 4  # +2 ms per evaluation
+```
+
+**FastAPI workers** (`parallel.backend: http`). Start the workers in one terminal, run the GA in another:
+
+```bash
+python experiments/launch_workers.py --n 2          # workers on http://127.0.0.1:8001, :8002
+python experiments/run.py --config configs/rastrigin_mw_http.yaml
+```
+
+Other machines: on each machine run `python -m pga.parallel.http_worker --host 0.0.0.0 --port 8001`
+(or `launch_workers.py --host 0.0.0.0`), then put `http://<machine-ip>:<port>` in `parallel.worker_urls`.
+Every machine needs this repo and the same `data/` files.
+
+**Speedup check** (sequential T₁ vs. master–worker for each p, plus the Amdahl bound):
+
+```bash
+python experiments/bench_master_worker.py --config configs/rastrigin_mw_costly.yaml --workers 1 2 4
+```
+
+**Config keys added in Phase 2**
+
+| Key | Meaning |
+|---|---|
+| `model: master_worker` | use Model A instead of `sequential` |
+| `parallel.backend` | `process` (one machine) or `http` (FastAPI workers) |
+| `parallel.workers` | number of worker processes (`process` backend); `--workers` overrides it |
+| `parallel.chunks_per_worker` | > 1 = smaller chunks, better load balance, more messages |
+| `parallel.worker_urls` | list of worker URLs (`http` backend) |
+| `problem_params.eval_cost_ms` | add a fixed CPU cost per evaluation (README §6, E6) |
+
+`run.py` now prints a `timings` block: `breed_seconds` (selection, crossover, mutation on the master),
+`eval_wall_seconds` (master waiting for fitness), `eval_overhead_seconds` (communication), and `phi`.
+
+Phase 3+ (not implemented yet): island model, `experiments/analyze.py`. Island MPI is optional.
 
 ---
 

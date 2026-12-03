@@ -1,4 +1,7 @@
-# Phase 1 (sequential GA). FastAPI lands in Phase 2; mpi4py is optional later.
+# Phase 1: sequential GA. Phase 2: FastAPI master–worker. mpi4py is optional later.
 numpy>=1.26
 pyyaml>=6.0
+fastapi>=0.110
+uvicorn>=0.29
+httpx>=0.27
 pytest>=8.0

@@ -1,0 +1,20 @@
+# Model A with an artificially expensive fitness (+2 ms per evaluation, README §6 E6).
+# This is the case where master–worker should give real speedup.
+model: master_worker
+problem: rastrigin
+problem_params:
+  n: 10
+  eval_cost_ms: 2
+ga:
+  population_size: 80
+  generations: 30
+  crossover_prob: 0.9
+  mutation_prob: 0.1
+  tournament_size: 3
+  elitism: 2
+  seed: 1
+parallel:
+  backend: http
+  worker_urls:
+    - http://127.0.0.1:8001
+    - http://127.0.0.1:8002
