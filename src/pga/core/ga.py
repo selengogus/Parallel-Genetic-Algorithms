@@ -132,6 +132,40 @@ def _breed_offspring(
     return offspring[:n_off]
 
 
+def step_generation(
+    problem: Problem,
+    pop: Population,
+    config: GAConfig,
+    rng: np.random.Generator,
+    evaluator: Evaluator,
+) -> tuple[Population, int, float]:
+    """One generational step: elitism + breed + evaluate offspring.
+
+    Returns ``(new_population, n_new_evaluations, breed_seconds)``.
+    Island workers and ``evolve`` share this so Model B does not fork the GA loop.
+    """
+    e = config.elitism
+    n_off = config.population_size - e
+    t_breed = time.perf_counter()
+    if e:
+        elite_idx = np.argpartition(pop.fitnesses, -e)[-e:]
+        elite_chrom = [pop.chromosomes[int(i)].copy() for i in elite_idx]
+        elite_obj = pop.objectives[elite_idx].copy()
+        elite_fit = pop.fitnesses[elite_idx].copy()
+    else:
+        elite_chrom, elite_obj, elite_fit = [], np.empty(0), np.empty(0)
+
+    offspring = _breed_offspring(problem, pop, config, rng, n_off)
+    breed_seconds = time.perf_counter() - t_breed
+
+    off_obj = evaluator.evaluate(offspring)
+    off_fit = problem.fitness_many(off_obj)
+    chromosomes = elite_chrom + offspring
+    objectives = np.concatenate([elite_obj, off_obj]) if e else off_obj
+    fitnesses = np.concatenate([elite_fit, off_fit]) if e else off_fit
+    return Population(chromosomes, objectives, fitnesses), n_off, breed_seconds
+
+
 def run_sequential(problem: Problem, config: GAConfig | None = None) -> GAResult:
     """Run the sequential generational GA. Same seed ⇒ same result on one machine."""
     return evolve(problem, config, SerialEvaluator(problem))
@@ -161,32 +195,12 @@ def evolve(
     pop = initialize_population(problem, cfg, rng, evaluator)
     n_eval = cfg.population_size
     history = [_record(0, pop, n_eval)]
-    n = cfg.population_size
-    e = cfg.elitism
-    n_off = n - e
     breed_seconds = 0.0
 
     for g in range(1, cfg.generations + 1):
-        t_breed = time.perf_counter()
-        if e:
-            elite_idx = np.argpartition(pop.fitnesses, -e)[-e:]
-            elite_chrom = [pop.chromosomes[int(i)].copy() for i in elite_idx]
-            elite_obj = pop.objectives[elite_idx].copy()
-            elite_fit = pop.fitnesses[elite_idx].copy()
-        else:
-            elite_chrom, elite_obj, elite_fit = [], np.empty(0), np.empty(0)
-
-        offspring = _breed_offspring(problem, pop, cfg, rng, n_off)
-        breed_seconds += time.perf_counter() - t_breed
-
-        off_obj = evaluator.evaluate(offspring)  # ← the parallel step in Model A
-        off_fit = problem.fitness_many(off_obj)
-        n_eval += n_off
-
-        chromosomes = elite_chrom + offspring
-        objectives = np.concatenate([elite_obj, off_obj]) if e else off_obj
-        fitnesses = np.concatenate([elite_fit, off_fit]) if e else off_fit
-        pop = Population(chromosomes, objectives, fitnesses)
+        pop, n_new, dt_breed = step_generation(problem, pop, cfg, rng, evaluator)
+        breed_seconds += dt_breed
+        n_eval += n_new
         history.append(_record(g, pop, n_eval))
 
     total = timer.elapsed
