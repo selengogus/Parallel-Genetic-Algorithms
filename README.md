@@ -263,15 +263,15 @@ parallel-ga/
 - [x] Expensive-fitness option (`eval_cost_ms`) + quick speedup benchmark (`bench_master_worker.py`)
 
 ### Phase 3 — Island model (Model B)
-- [ ] Island model with `multiprocessing` (one process per island, queues for migration)
-- [ ] Configurable topology, interval, rate, policy
-- [ ] MPI version (`island_mpi.py`) for multiple machines
-- [ ] Verify: with `M = ∞` (no migration) islands behave as independent GAs
+- [x] Island model with `multiprocessing` (one process per island, queues for migration)
+- [x] Configurable topology, interval, rate, policy
+- [ ] MPI version (`island_mpi.py`) for multiple machines *(stub only; do not block on OpenMPI)*
+- [x] Verify: with `M = ∞` (no migration) islands behave as independent GAs
 
 ### Phase 4 — Experiment framework
-- [ ] YAML configs + `run.py` that writes one CSV row per run
-- [ ] Batch scripts for all experiments (E1–E6)
-- [ ] `analyze.py`: plots, tables, statistical tests
+- [x] YAML configs + `run.py` that writes one CSV row per run (`--output`)
+- [x] Batch scripts for all experiments (E1–E6) → `experiments/run_batch.py` + `configs/batch_smoke.yaml` (short seeds; not overnight)
+- [x] `analyze.py`: plots, tables, statistical tests (Mann–Whitney if SciPy is installed)
 
 ### Phase 5 — Run experiments
 - [ ] E1 tuning → fix parameters
@@ -312,7 +312,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 pip install -e .
 
-# unit + sanity + master–worker tests
+# unit + sanity + master–worker + island tests
 pytest
 ```
 
@@ -367,7 +367,36 @@ python experiments/bench_master_worker.py --config configs/rastrigin_mw_costly.y
 `run.py` now prints a `timings` block: `breed_seconds` (selection, crossover, mutation on the master),
 `eval_wall_seconds` (master waiting for fitness), `eval_overhead_seconds` (communication), and `phi`.
 
-Phase 3+ (not implemented yet): island model, `experiments/analyze.py`. Island MPI is optional.
+### Phase 3 — island model (Model B)
+
+One process per island. `ga.population_size` is the **total** `N`; each island has size `N/p`.
+Synchronous migration every `M` generations: send best `r`, replace worst `r`.
+`migration_interval: inf` (or `null`) disables migration.
+
+```bash
+python experiments/run.py --config configs/rastrigin_island.yaml
+python experiments/run.py --config configs/rastrigin_island_no_migrate.yaml
+python experiments/run.py --config configs/tsp_island.yaml
+```
+
+| Key | Meaning |
+|---|---|
+| `model: island` | Model B |
+| `island.n_islands` | `p` |
+| `island.migration_interval` | `M` (`inf` / `null` = no migration) |
+| `island.migration_rate` | `r` individuals |
+| `island.topology` | `ring`, `fully_connected`, or `random` |
+| `island.policy` | `best_replace_worst` |
+
+### Phase 4 — CSV + analyse (not overnight E1–E6)
+
+```bash
+python experiments/run.py --config configs/rastrigin_island.yaml --output results/runs.csv
+python experiments/run_batch.py --batch configs/batch_smoke.yaml --output results/runs.csv
+python experiments/analyze.py --results results/runs.csv --plot results/models.png
+```
+
+Overnight E1–E6 (Phase 5) is still to do: raise `R`, `generations`, and seeds in the YAML files. Island MPI is optional.
 
 ---
 

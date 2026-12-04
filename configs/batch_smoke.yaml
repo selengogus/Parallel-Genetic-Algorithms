@@ -1,0 +1,5 @@
+# Short multi-config pass for Phase 4 (not overnight E1–E6).
+seeds: [0, 1]
+configs:
+  - configs/rastrigin_seq.yaml
+  - configs/rastrigin_island.yaml

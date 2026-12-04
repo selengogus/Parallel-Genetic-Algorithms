@@ -1,0 +1,18 @@
+model: island
+problem: rastrigin
+problem_params:
+  n: 10
+ga:
+  population_size: 40
+  generations: 40
+  crossover_prob: 0.9
+  mutation_prob: 0.1
+  tournament_size: 3
+  elitism: 1
+  seed: 1
+island:
+  n_islands: 4
+  migration_interval: 5
+  migration_rate: 2
+  topology: ring
+  policy: best_replace_worst
