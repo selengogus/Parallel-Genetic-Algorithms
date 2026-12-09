@@ -1,29 +1,3 @@
-"""Sequential GA engine (README §2.2).
-
-Symbols match the spec tuple
-``GA = (Enc, P₀, N, fit, Sel, Cx, Mut, Rep, p_c, p_m, Stop)``:
-
-* ``N``  – ``GAConfig.population_size``
-* ``p_c`` – ``crossover_prob``
-* ``p_m`` – ``mutation_prob`` (per-gene for real/binary, per-individual for TSP inversion)
-* ``k``  – ``tournament_size``
-* ``e``  – ``elitism`` (best ``e`` of the previous generation copied unchanged)
-* ``G``  – ``generations`` (stopping criterion for Phase 1)
-* ``Sel`` – tournament selection
-* ``Rep`` – generational replacement + elitism
-
-Loop::
-
-    P ← initialize(N)
-    evaluate(P)
-    for g = 1 … G:
-        parents   ← Sel(P)
-        offspring ← Mut(Cx(parents, p_c), p_m)
-        evaluate(offspring)
-        P ← Rep(P, offspring, elitism e)
-    return best(P)
-"""
-
 from __future__ import annotations
 
 import time
@@ -42,7 +16,7 @@ from pga.utils.timing import Timer
 
 @dataclass
 class GAConfig:
-    """Tunable sequential-GA parameters (README §2.2). Names kept for later YAML."""
+    """Tunable sequential-GA parameters. names kept for later YAML"""
 
     population_size: int = 50  # N
     generations: int = 100  # G
@@ -117,7 +91,6 @@ def _breed_offspring(
     rng: np.random.Generator,
     n_off: int,
 ) -> list[np.ndarray]:
-    """Tournament → crossover → mutation → repair, producing ``n_off`` children."""
     n_parents = n_off if n_off % 2 == 0 else n_off + 1
     parent_idx = tournament_indices(pop.fitnesses, config.tournament_size, rng, n_parents)
     offspring: list[np.ndarray] = []
@@ -139,11 +112,7 @@ def step_generation(
     rng: np.random.Generator,
     evaluator: Evaluator,
 ) -> tuple[Population, int, float]:
-    """One generational step: elitism + breed + evaluate offspring.
-
-    Returns ``(new_population, n_new_evaluations, breed_seconds)``.
-    Island workers and ``evolve`` share this so Model B does not fork the GA loop.
-    """
+    """ Returns (new_population, n_new_evaluations, breed_seconds) """
     e = config.elitism
     n_off = config.population_size - e
     t_breed = time.perf_counter()
@@ -167,7 +136,6 @@ def step_generation(
 
 
 def run_sequential(problem: Problem, config: GAConfig | None = None) -> GAResult:
-    """Run the sequential generational GA. Same seed ⇒ same result on one machine."""
     return evolve(problem, config, SerialEvaluator(problem))
 
 
@@ -176,16 +144,7 @@ def evolve(
     config: GAConfig | None = None,
     evaluator: Evaluator | None = None,
 ) -> GAResult:
-    """Generational GA with a pluggable fitness evaluator.
-
-    The master does selection, crossover, mutation, repair and replacement.
-    ``evaluator.evaluate`` is the only step that may run elsewhere
-    (Model A, README §2.3). Elites are copied with their cached objective;
-    only the ``N-e`` offspring are evaluated each generation.
-
-    The evaluator never uses ``rng``, so the result depends only on the seed,
-    not on the backend or the number of workers.
-    """
+    """Generational GA with a a possible additional fitness evaluator"""
     cfg = config or GAConfig()
     cfg.validate()
     evaluator = evaluator or SerialEvaluator(problem)
@@ -209,7 +168,6 @@ def evolve(
         "total_seconds": total,
         "breed_seconds": breed_seconds,
         **stats.as_dict(),
-        # φ = share of wall time spent waiting for fitness (Amdahl, README §2.3)
         "phi": stats.wall_seconds / total if total > 0 else 0.0,
     }
 

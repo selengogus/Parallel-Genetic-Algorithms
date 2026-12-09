@@ -1,4 +1,4 @@
-"""Per-generation records written by the sequential engine (and later parallel ones)."""
+"""Per-generation records written by the sequential and later parallel engines"""
 
 from __future__ import annotations
 

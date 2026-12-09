@@ -1,31 +1,15 @@
-"""Selection, crossover and mutation, grouped by encoding (README §3).
-
-Real (Rastrigin): SBX or BLX-α crossover, Gaussian mutation, clamp to bounds.
-Permutation (TSP): Order Crossover (OX) or PMX; inversion / swap mutation.
-Binary (Knapsack): one-point or uniform crossover, bit-flip mutation.
-
-Selection is encoding-agnostic: tournament of size ``k``.
-"""
-
 from __future__ import annotations
 
 import numpy as np
 
-# ---------------------------------------------------------------------------
-# Selection
-# ---------------------------------------------------------------------------
-
-
+# SELECTION
 def tournament_indices(
     fitnesses: np.ndarray,
     k: int,
     rng: np.random.Generator,
     n_winners: int,
 ) -> np.ndarray:
-    """Return ``n_winners`` indices chosen by tournament selection (max fitness).
-
-    Each tournament draws ``k`` distinct individuals (without replacement).
-    """
+    """Return n_winners indices chosen by max fitness"""
     n = int(fitnesses.shape[0])
     if n == 0:
         raise ValueError("empty population")
@@ -37,11 +21,7 @@ def tournament_indices(
     return winners
 
 
-# ---------------------------------------------------------------------------
-# Real encoding
-# ---------------------------------------------------------------------------
-
-
+# ENCODE
 def _as_bounds(low: float | np.ndarray, high: float | np.ndarray, n: int) -> tuple[np.ndarray, np.ndarray]:
     lo = np.broadcast_to(np.asarray(low, dtype=float), (n,)).copy()
     hi = np.broadcast_to(np.asarray(high, dtype=float), (n,)).copy()
@@ -63,7 +43,7 @@ def sbx(
     low: float | np.ndarray = -5.12,
     high: float | np.ndarray = 5.12,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Simulated Binary Crossover (Deb & Agrawal), with bound-aware ``beta_q``."""
+    """Simulated Binary Crossover"""
     p1 = np.asarray(parent_a, dtype=float).copy()
     p2 = np.asarray(parent_b, dtype=float).copy()
     if p1.shape != p2.shape:
@@ -122,7 +102,7 @@ def blx_alpha(
     low: float | np.ndarray = -5.12,
     high: float | np.ndarray = 5.12,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """BLX-α crossover. Each gene is sampled from an interval expanded by ``alpha``."""
+    """each gene is sampled from an interval expanded by alpha"""
     p1 = np.asarray(parent_a, dtype=float).copy()
     p2 = np.asarray(parent_b, dtype=float).copy()
     if rng.random() >= p_c:
@@ -147,7 +127,7 @@ def gaussian_mutate(
     low: float | np.ndarray,
     high: float | np.ndarray,
 ) -> np.ndarray:
-    """Per-gene Gaussian mutation with probability ``p_m``, then clamp."""
+    """per-gene Gaussian mutation with probability p_m, then clamp"""
     y = np.asarray(chromosome, dtype=float).copy()
     mask = rng.random(y.size) < p_m
     if not np.any(mask):
@@ -157,13 +137,8 @@ def gaussian_mutate(
     return clamp(y, low, high)
 
 
-# ---------------------------------------------------------------------------
-# Permutation encoding
-# ---------------------------------------------------------------------------
-
-
+# PERMUTATION ENCODE
 def is_permutation(x: np.ndarray) -> bool:
-    """True iff ``x`` is a permutation of ``0..n-1``."""
     n = x.size
     if x.dtype.kind not in "iu":
         return False
@@ -186,7 +161,7 @@ def order_crossover(
     *,
     p_c: float,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Davis Order Crossover (OX). Segment from one parent, fill from the other."""
+    """segment from one parent, fill from the other"""
     p1 = np.asarray(parent_a).copy()
     p2 = np.asarray(parent_b).copy()
     if rng.random() >= p_c:
@@ -214,7 +189,7 @@ def pmx(
     *,
     p_c: float,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Partially Mapped Crossover (PMX)."""
+    """Partially Mapped Crossover"""
     p1 = np.asarray(parent_a).copy()
     p2 = np.asarray(parent_b).copy()
     if rng.random() >= p_c:
@@ -227,8 +202,6 @@ def _pmx_one(p1: np.ndarray, p2: np.ndarray, rng: np.random.Generator) -> np.nda
     a, b = _crossover_cut(n, rng)
     child = np.empty(n, dtype=p1.dtype)
     child[a : b + 1] = p1[a : b + 1]
-    # Positions of genes copied from p1. If p2 offers one of those genes,
-    # follow p1[i] → p2[i] until the gene is free (standard PMX lookup).
     swath = {int(p1[i]): i for i in range(a, b + 1)}
 
     def resolve(gene: int) -> int:
@@ -251,7 +224,7 @@ def inversion_mutate(
     *,
     p_m: float,
 ) -> np.ndarray:
-    """With probability ``p_m``, reverse a random slice (2-opt style)."""
+    """reverse random slice with proba p_m"""
     y = np.asarray(chromosome).copy()
     if y.size < 2 or rng.random() >= p_m:
         return y
@@ -266,7 +239,7 @@ def swap_mutate(
     *,
     p_m: float,
 ) -> np.ndarray:
-    """With probability ``p_m``, swap two random positions."""
+    """swap two random pos with proba p_m"""
     y = np.asarray(chromosome).copy()
     if y.size < 2 or rng.random() >= p_m:
         return y
@@ -275,11 +248,7 @@ def swap_mutate(
     return y
 
 
-# ---------------------------------------------------------------------------
-# Binary encoding
-# ---------------------------------------------------------------------------
-
-
+# BINARY ENCODE
 def one_point_crossover(
     parent_a: np.ndarray,
     parent_b: np.ndarray,
@@ -321,7 +290,7 @@ def bit_flip_mutate(
     *,
     p_m: float,
 ) -> np.ndarray:
-    """Flip each bit independently with probability ``p_m``."""
+    """flip each bit independently with probability p_m"""
     y = np.asarray(chromosome).copy()
     mask = rng.random(y.size) < p_m
     y[mask] = 1 - y[mask]

@@ -1,10 +1,3 @@
-"""Master side of the FastAPI master–worker (Model A over HTTP).
-
-``HttpEvaluator`` sends one chunk to each worker URL **at the same time**
-(one thread per worker, since the master is only waiting on the network),
-then merges the answers back in the original order.
-"""
-
 from __future__ import annotations
 
 import time
@@ -29,7 +22,6 @@ class HttpEvaluator:
         if not worker_urls:
             raise ValueError("need at least one worker URL")
         self.worker_urls = list(worker_urls)
-        # Keep-alive connections: one TCP connection per worker for the whole run.
         self._clients = [httpx.Client(base_url=u, timeout=timeout) for u in self.worker_urls]
         self._threads = ThreadPoolExecutor(max_workers=len(self._clients))
         self.stats = EvalStats()
@@ -42,7 +34,7 @@ class HttpEvaluator:
             if r.status_code != 200:
                 raise RuntimeError(f"{client.base_url} /setup failed: {r.status_code} {r.text}")
             ids.add(r.json()["problem_id"])
-        if len(ids) != 1:  # pragma: no cover - same code everywhere ⇒ same id
+        if len(ids) != 1:
             raise RuntimeError(f"workers disagree on problem id: {ids}")
         return ids.pop()
 

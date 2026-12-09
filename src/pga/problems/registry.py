@@ -1,4 +1,4 @@
-"""Build a Problem from a YAML/dict config (used by experiments/run.py)."""
+"""Build a Problem from a YAML/dict config (used by experiments/run.py)"""
 
 from __future__ import annotations
 
@@ -15,10 +15,6 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 def _resolve(path: str | Path) -> Path:
-    """Relative paths are tried from the cwd first, then from the repo root.
-
-    FastAPI workers may be started from another directory, so they still find data/.
-    """
     p = Path(path)
     if p.is_absolute() or p.exists():
         return p
@@ -26,7 +22,7 @@ def _resolve(path: str | Path) -> Path:
 
 
 def build_problem(kind: str, params: dict | None = None) -> Problem:
-    """Build a problem. ``params["eval_cost_ms"] > 0`` wraps it in ``CostlyProblem``."""
+    """params["eval_cost_ms"] > 0 wraps it in CostlyProblem"""
     params = dict(params or {})
     cost_ms = float(params.pop("eval_cost_ms", 0.0) or 0.0)
     problem = _build_plain(kind, params)

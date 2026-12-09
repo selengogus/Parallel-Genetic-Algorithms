@@ -1,4 +1,4 @@
-"""Reproducible RNG helpers. Every GA run and island must take an explicit seed."""
+"""Reproducible RNG helpers. Every GA run and island must take an explicit seed"""
 
 from __future__ import annotations
 

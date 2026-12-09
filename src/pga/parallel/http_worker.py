@@ -1,22 +1,3 @@
-"""FastAPI fitness worker (Model A over the network, course requirement).
-
-A worker is a small web server that only knows how to compute f(x).
-Start one per CPU core, on any machine that has this repo installed:
-
-    python -m pga.parallel.http_worker --port 8001
-    python -m pga.parallel.http_worker --host 0.0.0.0 --port 8001   # reachable from other machines
-
-Endpoints
----------
-GET  /health    → {"status": "ok", "problems": [...]}
-POST /setup     {"problem": "tsp", "params": {...}}            → {"problem_id", "name", "dimension", "encoding"}
-POST /evaluate  {"problem_id": "...", "chromosomes": [[...]]}  → {"objectives": [...], "compute_seconds": t}
-
-``/setup`` is called once per run: the worker builds the problem from the same
-config the master uses (via ``pga.problems.registry``) and caches it, so later
-``/evaluate`` calls only carry chromosomes, not the whole problem.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -55,13 +36,13 @@ class EvaluateResponse(BaseModel):
 
 
 def problem_id_for(kind: str, params: dict) -> str:
-    """Same config ⇒ same id, on every worker."""
+    """same config so same id on every worker."""
     blob = json.dumps({"problem": kind.lower(), "params": params}, sort_keys=True, default=str)
     return hashlib.sha1(blob.encode()).hexdigest()[:12]
 
 
 def _to_array(rows: list[list[float]], problem: Problem) -> np.ndarray:
-    """JSON numbers → NumPy with the right dtype (ints for permutation / binary)."""
+    """JSON numbers to NumPy"""
     X = np.asarray(rows, dtype=float)
     if problem.encoding is Encoding.REAL:
         return X
@@ -87,8 +68,7 @@ def create_app() -> FastAPI:
         p = problems[pid]
         return SetupResponse(problem_id=pid, name=p.name, dimension=p.dimension, encoding=p.encoding.value)
 
-    # Plain ``def`` (not ``async``): FastAPI runs it in a thread, so a long
-    # evaluation does not block /health. One worker process ≈ one CPU core.
+
     @app.post("/evaluate", response_model=EvaluateResponse)
     def evaluate(req: EvaluateRequest) -> EvaluateResponse:
         problem = problems.get(req.problem_id)

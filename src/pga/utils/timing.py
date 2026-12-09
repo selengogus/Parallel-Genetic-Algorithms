@@ -1,4 +1,4 @@
-"""Wall-clock timing for later speedup / efficiency tables (README §2.4)."""
+"""Wall-clock timing for later speedup / efficiency tables"""
 
 from __future__ import annotations
 

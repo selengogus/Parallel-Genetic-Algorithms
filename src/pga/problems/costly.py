@@ -1,13 +1,3 @@
-"""Artificially expensive fitness (README §6, E6 / RQ3).
-
-Our three fitness functions are cheap (microseconds). Model A only pays off
-when fitness is expensive, so this wrapper adds a fixed CPU cost per evaluation.
-It busy-waits instead of sleeping: a sleeping process frees the core, which
-would hide the real CPU contention between workers.
-
-The objective value is unchanged, so results stay identical to the plain problem.
-"""
-
 from __future__ import annotations
 
 import time

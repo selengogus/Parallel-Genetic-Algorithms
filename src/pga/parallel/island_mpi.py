@@ -5,7 +5,7 @@ Not implemented. Multi-machine work for this course uses FastAPI master–worker
 """
 
 
-def run_island_mpi(*_args, **_kwargs):  # pragma: no cover
+def run_island_mpi(*_args, **_kwargs):
     raise NotImplementedError(
         "MPI islands are optional. Use pga.parallel.island_mp.run_island_multiprocessing."
     )

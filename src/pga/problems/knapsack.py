@@ -1,13 +1,3 @@
-"""0/1 Knapsack (binary encoding, constrained). README §3 Problem 3.
-
-    maximise  f(x) = Σ v_i x_i
-    s.t.      Σ w_i x_i ≤ W,  x_i ∈ {0, 1}
-
-Infeasible chromosomes are **repaired** by dropping items with the lowest
-value/weight ratio until the weight constraint holds (README §3).
-Instances follow Pisinger's uncorrelated / weakly / strongly correlated generators.
-"""
-
 from __future__ import annotations
 
 import json
@@ -91,7 +81,7 @@ def generate_instance(
     name: str | None = None,
     compute_optimum: bool = True,
 ) -> KnapsackInstance:
-    """Pisinger-style random knapsack instance. Capacity is half the total weight."""
+    
     if n < 1:
         raise ValueError("n must be >= 1")
     R = int(R)
@@ -122,11 +112,7 @@ def generate_instance(
 
 
 def repair_greedy(bits: np.ndarray, values: np.ndarray, weights: np.ndarray, capacity: int) -> np.ndarray:
-    """Drop selected items with lowest value/weight until the pack is feasible.
-
-    Ties break toward heavier items (they are dropped first). Items that alone
-    exceed capacity are always dropped.
-    """
+    """drop selected items with lowest value/weight until the pack is feasible"""
     x = np.asarray(bits, dtype=np.int64).copy()
     x = np.clip(x, 0, 1)
     too_heavy = weights > capacity
@@ -136,9 +122,7 @@ def repair_greedy(bits: np.ndarray, values: np.ndarray, weights: np.ndarray, cap
         return x
 
     selected = np.flatnonzero(x)
-    # Efficiency; inf-safe because selected items have weight >= 1 after too_heavy filter.
     ratio = values[selected].astype(float) / weights[selected].astype(float)
-    # Drop worst ratio first; if equal, drop heavier.
     order = np.lexsort((-weights[selected], ratio))
     for idx in selected[order]:
         x[idx] = 0
@@ -212,7 +196,6 @@ class KnapsackProblem(Problem):
 
 
 def write_sample_instances(directory: str | Path, seed: int = 0) -> list[Path]:
-    """Write a few small Pisinger-style instances (Phase 0 data/)."""
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(seed)

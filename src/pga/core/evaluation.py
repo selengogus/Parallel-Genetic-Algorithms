@@ -1,17 +1,3 @@
-"""Fitness evaluation backends (README §2.3, Model A).
-
-The GA engine never calls ``problem.evaluate_many`` directly. It asks an
-**evaluator**. Swapping the evaluator is the only difference between the
-sequential GA and the master–worker GA:
-
-* ``SerialEvaluator``   – evaluates in the master process (sequential baseline)
-* ``ProcessPoolEvaluator`` – worker processes on this machine (``pga.parallel.master_worker``)
-* ``HttpEvaluator``     – FastAPI workers on any machine (``pga.parallel.http_client``)
-
-Evaluation is a pure function of the chromosome and never touches the GA's RNG,
-so every backend gives exactly the same result for the same seed.
-"""
-
 from __future__ import annotations
 
 import time
@@ -25,15 +11,6 @@ from pga.problems.base import Problem
 
 @dataclass
 class EvalStats:
-    """Timing collected by an evaluator, used for the φ / overhead analysis.
-
-    * ``wall_seconds``  – time the master spent blocked inside ``evaluate()``
-    * ``compute_seconds`` – total time workers spent computing f(x) (sum over chunks)
-    * ``critical_compute_seconds`` – per call, the slowest chunk's compute time, summed.
-      With perfect parallelism, ``wall ≈ critical compute``.
-    * ``overhead_seconds`` – ``wall − critical compute``: pickling / HTTP / JSON /
-      scheduling. This is the "communication" cost.
-    """
 
     calls: int = 0
     individuals: int = 0
@@ -67,14 +44,14 @@ class Evaluator(Protocol):
     stats: EvalStats
 
     def evaluate(self, chromosomes: Sequence[np.ndarray]) -> np.ndarray:
-        """Return objective values, in the same order as ``chromosomes``."""
+        """Return objective values, in the same order as chromosomes"""
 
     def close(self) -> None:
-        """Release workers / connections."""
+        """Release workers / connections"""
 
 
 class SerialEvaluator:
-    """Evaluate everything in the calling process (sequential GA)."""
+    """evaluate everything in the calling process (sequential GA)"""
 
     def __init__(self, problem: Problem) -> None:
         self.problem = problem
@@ -98,10 +75,6 @@ class SerialEvaluator:
 
 
 def split_chunks(n: int, n_chunks: int) -> list[slice]:
-    """Split ``range(n)`` into at most ``n_chunks`` contiguous, near-equal slices.
-
-    Order is preserved, so concatenating chunk results gives the original order.
-    """
     if n <= 0:
         return []
     n_chunks = max(1, min(int(n_chunks), n))

@@ -1,9 +1,4 @@
-"""Travelling Salesman Problem (permutation encoding). README §3 Problem 2.
-
-Chromosomes are permutations of city indices ``0..n-1``. Distance is the TSPLIB
-``EUC_2D`` rounding (nearest integer of Euclidean distance) when coordinates
-come from a ``.tsp`` file.
-"""
+"""Travelling Salesman Problem"""
 
 from __future__ import annotations
 
@@ -14,7 +9,6 @@ import numpy as np
 from pga.core.operators import inversion_mutate, order_crossover
 from pga.problems.base import Encoding, Problem
 
-# berlin52 optimum published in TSPLIB.
 BERLIN52_OPTIMUM = 7542
 
 
@@ -24,7 +18,7 @@ def nint(value: float) -> int:
 
 
 def euclidean_nint_matrix(coords: np.ndarray) -> np.ndarray:
-    """Pairwise EUC_2D distances as used by TSPLIB."""
+    """pairwise EUC_2D distances (TSPLIB nearest-integer)"""
     n = coords.shape[0]
     dist = np.zeros((n, n), dtype=np.int64)
     for i in range(n):
@@ -37,7 +31,7 @@ def euclidean_nint_matrix(coords: np.ndarray) -> np.ndarray:
 
 
 def parse_tsplib(path: str | Path) -> tuple[str, np.ndarray]:
-    """Parse a TSPLIB95 ``NODE_COORD_SECTION`` (EUC_2D) file."""
+    """parse a TSPLIB file"""
     name = Path(path).stem
     coords: list[tuple[float, float]] = []
     in_section = False
@@ -105,7 +99,7 @@ class TSPProblem(Problem):
         box: float = 100.0,
         name: str | None = None,
     ) -> TSPProblem:
-        """Synthetic Euclidean instance for tests (not TSPLIB)."""
+        """synthetic euclidean instance for tests (not TSPLIB)"""
         coords = rng.uniform(0.0, box, size=(n, 2))
         dist = euclidean_nint_matrix(coords)
         return cls(dist, name=name or f"euclid_{n}", coords=coords)

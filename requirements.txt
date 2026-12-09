@@ -1,7 +1,12 @@
-# Phase 1: sequential GA. Phase 2: FastAPI master–worker. mpi4py is optional later.
+# Phase 1: sequential GA. Phase 2: FastAPI master–worker
 numpy>=1.26
 pyyaml>=6.0
 fastapi>=0.110
 uvicorn>=0.29
 httpx>=0.27
 pytest>=8.0
+
+# Phase 6: figures, tables and statistics (experiments/analyze_campaign.py)
+pandas>=2.0
+scipy>=1.11
+matplotlib>=3.8

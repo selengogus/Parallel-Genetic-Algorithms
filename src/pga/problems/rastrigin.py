@@ -1,9 +1,3 @@
-"""Rastrigin function (continuous, real encoding). README §3 Problem 1.
-
-    minimise  f(x) = 10n + Σ_i [ x_i² − 10 cos(2π x_i) ]
-    x_i ∈ [−5.12, 5.12],   optimum f(0,…,0) = 0
-"""
-
 from __future__ import annotations
 
 import numpy as np

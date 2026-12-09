@@ -277,13 +277,17 @@ parallel-ga/
 - [x] Campaign runner + one spec per experiment → `experiments/campaign.py`, `configs/experiments/`
 - [x] Island fixes before measuring: full topology takes only `r` immigrants, process version reproducible, start-up time excluded
 - [x] E1 tuning → fix parameters (`results/E1_*_summary.csv`)
-- [ ] E4, E5 quality runs (any machine)
-- [ ] E2, E3, E6 timing runs (on the machine you report)
-- [ ] E7 on multiple machines if available (lab PCs / cloud VMs)
+- [x] E4, E5 quality runs (any machine)
+- [x] E2, E3, E6 timing runs (on the machine you report: Apple Silicon, 10 cores)
+- [x] E4b: E4 again with the islands given the **same number of evaluations** as the sequential GA
+  (each island keeps its own elites unevaluated, so with equal generations 8 islands did 22% fewer evaluations)
+- [ ] E7 on multiple machines if available (lab PCs / cloud VMs) — optional
 
 ### Phase 6 — Analysis & report
+- [x] Figures, tables and statistical tests from the campaign CSVs → `experiments/analyze_campaign.py` → `results/report/`
+- [x] Speedups reported per evaluation (fair when models do different amounts of work)
 - [ ] Interpret results against RQ1–RQ4
-- [ ] Discuss Amdahl's law, communication overhead, and why the island model can beat the sequential GA on quality
+- [ ] Discuss Amdahl's law, communication overhead, and when the island model helps or hurts quality
 - [ ] Write the report: intro, background, method, implementation, experiments, results, discussion, conclusion
 - [ ] Prepare presentation slides + a short demo
 
@@ -428,10 +432,21 @@ python experiments/campaign.py configs/experiments/E2_master_worker_speedup.yaml
 | E1 `E1_tuning_*` | best N, p_m, k per problem (fixed budget 48,000 evaluations) | any | 3 × 270 |
 | E2 `E2_master_worker_speedup` | master–worker speedup, p = 1, 2, 4, 8 | your machine, alone | 60 |
 | E3 `E3_island_speedup` | island speedup, p = 1, 2, 4, 8 | your machine, alone | 75 |
-| E4 `E4_quality` | sequential vs 4 / 8 islands, 30 seeds | any | 270 |
+| E4 `E4_quality` | sequential vs 4 / 8 islands, 30 seeds (same generations) | any | 270 |
+| E4b `E4b_quality_equal_budget` | same, islands given the same number of evaluations | any | 180 |
 | E5 `E5_island_params` (+ `E5b`) | M × r × topology on Rastrigin | any | 360 + 10 |
 | E6 `E6_fitness_cost` | which model wins as fitness gets expensive | your machine, alone | 36 |
 | E7 `E7_multi_machine` | FastAPI workers on several machines (optional, edit URLs) | several machines | 6 |
+
+### Phase 6 — figures, tables, statistics
+
+```bash
+python experiments/analyze_campaign.py
+```
+
+Writes `fig1_master_worker_speedup`, `fig2_island_speedup`, `fig3_quality`, `fig4_island_params`,
+`fig5_fitness_cost` (PNG + PDF) and `tables.md` (all tables, Mann–Whitney U + Holm, A12 effect sizes,
+Kruskal–Wallis for E5), plus one CSV per table.
 
 Tuned settings (from E1, used by E2–E6): N = 64, G = 750, crossover 0.9, elitism 2;
 TSP p_m = 0.8, k = 5; Rastrigin (n = 30) p_m = 0.01, k = 2; knapsack (n = 500, strongly correlated) N = 128, G = 375, p_m = 0.002, k = 2.

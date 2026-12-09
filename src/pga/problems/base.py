@@ -1,10 +1,3 @@
-"""Problem interface from README §5: every GA engine talks only to this ABC.
-
-Engines call ``random_solution``, ``evaluate`` / ``evaluate_many``, ``crossover``,
-``mutate``, and ``repair``. Encoding-specific operators live in ``pga.core.operators``
-and are wired by each concrete problem.
-"""
-
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -21,12 +14,7 @@ class Encoding(str, Enum):
 
 
 class Problem(ABC):
-    """Optimization problem ``(S, f)`` with a chromosome encoding.
-
-    ``evaluate`` returns the raw objective ``f(x)``. Fitness used by selection is
-    ``+f`` when ``maximize`` is true and ``-f`` when we minimise, so tournament
-    and elitism always maximise fitness.
-    """
+    """optimization problem ``(S, f)`` with a chromosome encoding"""
 
     name: str
     encoding: Encoding
@@ -35,14 +23,14 @@ class Problem(ABC):
 
     @abstractmethod
     def random_solution(self, rng: np.random.Generator) -> np.ndarray:
-        """Draw a feasible chromosome from ``S`` (or repair to feasibility)."""
+        """draw a feasible chromosome from S (or repair to feasibility)"""
 
     @abstractmethod
     def evaluate(self, x: np.ndarray) -> float:
-        """Objective ``f(x)``. Do not invert for minimisation here."""
+        """objective f(x)"""
 
     def evaluate_many(self, xs: Sequence[np.ndarray]) -> np.ndarray:
-        """Batch objective values. Override when a vectorised form exists."""
+        """batch objective values"""
         return np.fromiter((self.evaluate(x) for x in xs), dtype=float, count=len(xs))
 
     def to_fitness(self, objective: float) -> float:
@@ -60,7 +48,7 @@ class Problem(ABC):
         rng: np.random.Generator,
         p_c: float,
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Recombine two parents. If ``rng.random() >= p_c``, return copies."""
+        """recombine two parents"""
 
     @abstractmethod
     def mutate(
@@ -69,8 +57,8 @@ class Problem(ABC):
         rng: np.random.Generator,
         p_m: float,
     ) -> np.ndarray:
-        """Mutate one chromosome. ``p_m`` meaning is encoding-specific (see operators)."""
+        """mutate one chromosome"""
 
     def repair(self, chromosome: np.ndarray) -> np.ndarray:
-        """Map an infeasible chromosome into ``F``. Default: identity."""
+        """map an infeasible chromosome into F (default: identity)"""
         return chromosome

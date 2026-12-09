@@ -1,4 +1,4 @@
-"""One CSV row per GA run (README Phase 4)."""
+"""One CSV row per GA run"""
 
 from __future__ import annotations
 
