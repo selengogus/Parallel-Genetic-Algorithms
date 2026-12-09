@@ -1,24 +1,8 @@
-"""Model B — island (coarse-grained) GA, multiprocessing (README §2.3 / Phase 3).
-
-The global population of size ``N`` is split into ``p`` islands of size ``N/p``.
-Each island is a sequential GA on its own process. Every ``M`` generations,
-islands **migrate** synchronously:
-
-* topology ``T``: ring, fully_connected, or random (random rotation that epoch)
-* rate ``r``: send the best ``r`` individuals to each neighbour
-* policy: replace the worst received-count individuals on the destination
-* ``M = None`` / ``inf``: no migration — islands are independent GAs
-  (README Phase 3 verify: same seed + island size ⇒ same as ``run_sequential``)
-
-Queues: one inbound ``multiprocessing.Queue`` per island. A ``Barrier`` keeps
-the exchange synchronous. MPI (``island_mpi.py``) stays a stub; FastAPI is the
-course multi-machine path for master–worker, not required here.
-"""
-
 from __future__ import annotations
 
 import math
 import multiprocessing as mp
+import time
 from dataclasses import dataclass, replace
 from typing import Sequence
 
@@ -36,12 +20,10 @@ TOPOLOGIES = ("ring", "fully_connected", "random")
 
 
 def island_seed(run_seed: int, island_id: int) -> int:
-    """Deterministic per-island seed (README: fixed seed per run and per island)."""
     return (int(run_seed) + 1) * 1_000_003 + int(island_id)
 
 
 def parse_migration_interval(value: object) -> int | None:
-    """``None``, ``inf``, ``0`` or negative ⇒ no migration (M = ∞)."""
     if value is None:
         return None
     if isinstance(value, str) and value.strip().lower() in {"inf", "infinity", "none", ""}:
@@ -54,12 +36,11 @@ def parse_migration_interval(value: object) -> int | None:
 
 @dataclass
 class IslandConfig:
-    """README §2.3 Model B parameters."""
 
-    n_islands: int = 4  # p
-    migration_interval: int | None = 10  # M; None = no migration
-    migration_rate: int = 2  # r
-    topology: str = "ring"  # ring | fully_connected | random
+    n_islands: int = 4
+    migration_interval: int | None = 10
+    migration_rate: int = 2
+    topology: str = "ring"
     policy: str = "best_replace_worst"
 
     def validate(self, population_size: int) -> None:
@@ -75,6 +56,7 @@ class IslandConfig:
             raise ValueError("only policy 'best_replace_worst' is implemented")
         if self.migration_rate < 1:
             raise ValueError("migration_rate r must be >= 1")
+        
         island_n = population_size // self.n_islands
         if self.migration_interval is not None and self.migration_rate >= island_n:
             raise ValueError("migration_rate r must be < island size N/p")
@@ -82,8 +64,6 @@ class IslandConfig:
 
 @dataclass
 class IslandGAResult:
-    """Global best plus one ``GAResult`` per island (needed for the M=∞ check)."""
-
     result: GAResult
     islands: list[GAResult]
     island_config: IslandConfig
@@ -97,7 +77,7 @@ def topology_targets(
     epoch: int = 0,
     run_seed: int = 0,
 ) -> list[list[int]]:
-    """Where island ``i`` sends migrants this epoch. ``adj[i]`` = destination ids."""
+    
     p = int(n_islands)
     if p <= 1:
         return [[] for _ in range(p)]
@@ -109,6 +89,7 @@ def topology_targets(
         rng = make_rng(int(run_seed) + 10_007 * (int(epoch) + 1))
         shift = int(rng.integers(1, p))
         return [[(i + shift) % p] for i in range(p)]
+    
     raise ValueError(f"unknown topology {topology!r}")
 
 
@@ -117,16 +98,17 @@ def inbound_counts(adj: Sequence[Sequence[int]]) -> list[int]:
     for src, dests in enumerate(adj):
         for d in dests:
             counts[int(d)] += 1
+
     return counts
 
 
 def select_emigrants(pop: Population, r: int) -> list[tuple[np.ndarray, float, float]]:
-    """Best ``r`` individuals as ``(chromosome, objective, fitness)`` copies."""
     r = min(int(r), len(pop))
     if r <= 0:
         return []
     idx = np.argpartition(pop.fitnesses, -r)[-r:]
     idx = idx[np.argsort(pop.fitnesses[idx])[::-1]]
+
     return [
         (pop.chromosomes[int(i)].copy(), float(pop.objectives[int(i)]), float(pop.fitnesses[int(i)]))
         for i in idx
@@ -134,20 +116,33 @@ def select_emigrants(pop: Population, r: int) -> list[tuple[np.ndarray, float, f
 
 
 def replace_worst(pop: Population, immigrants: Sequence[tuple[np.ndarray, float, float]]) -> Population:
-    """Replace the worst ``len(immigrants)`` individuals (capped at population size)."""
     if not immigrants:
         return pop
+    
     n_imp = min(len(immigrants), len(pop))
     worst = np.argpartition(pop.fitnesses, n_imp - 1)[:n_imp]
     chroms = [c.copy() for c in pop.chromosomes]
+
     obj = pop.objectives.copy()
     fit = pop.fitnesses.copy()
+
     for k, idx in enumerate(worst):
         chrom, o, f = immigrants[k]
         chroms[int(idx)] = np.asarray(chrom).copy()
         obj[int(idx)] = float(o)
         fit[int(idx)] = float(f)
+
     return Population(chroms, obj, fit)
+
+
+def choose_immigrants(
+    arrivals: Sequence[tuple[int, Sequence[tuple[np.ndarray, float, float]]]],
+    rate: int,
+) -> list[tuple[np.ndarray, float, float]]:
+    pool = [ind for _, ems in sorted(arrivals, key=lambda a: a[0]) for ind in ems]
+    pool.sort(key=lambda ind: ind[2], reverse=True)
+    
+    return pool[: int(rate)]
 
 
 def _record(generation: int, pop: Population, n_evaluations: int) -> GenerationRecord:
@@ -188,6 +183,7 @@ def _finish_result(
 def _should_migrate(generation: int, interval: int | None, generations: int) -> bool:
     if interval is None:
         return False
+    
     return generation % interval == 0 and generation < generations
 
 
@@ -197,11 +193,12 @@ def _migrate_serial(
     rate: int,
 ) -> list[Population]:
     outgoing = [select_emigrants(pop, rate) for pop in pops]
-    buckets: list[list[tuple[np.ndarray, float, float]]] = [[] for _ in pops]
+    buckets: list[list[tuple[int, list[tuple[np.ndarray, float, float]]]]] = [[] for _ in pops]
     for src, dests in enumerate(adj):
         for d in dests:
-            buckets[int(d)].extend(outgoing[src])
-    return [replace_worst(pop, buckets[i]) for i, pop in enumerate(pops)]
+            buckets[int(d)].append((src, outgoing[src]))
+
+    return [replace_worst(pop, choose_immigrants(buckets[i], rate)) for i, pop in enumerate(pops)]
 
 
 def run_islands_serial(
@@ -209,12 +206,13 @@ def run_islands_serial(
     ga_config: GAConfig,
     island_config: IslandConfig,
 ) -> IslandGAResult:
-    """Same search dynamics as the process version, in one process (for tests)."""
     island_config.validate(ga_config.population_size)
     p = island_config.n_islands
     island_n = ga_config.population_size // p
+
     timer = Timer().start()
     states: list[tuple[Population, np.random.Generator, SerialEvaluator, list[GenerationRecord], int, GAConfig]] = []
+
     for i in range(p):
         seed = island_seed(ga_config.seed, i)
         icfg = replace(ga_config, population_size=island_n, seed=seed)
@@ -234,26 +232,17 @@ def run_islands_serial(
             next_states.append((pop, rng, ev, hist, n_eval, icfg))
         states = next_states
         if _should_migrate(g, island_config.migration_interval, ga_config.generations):
-            adj = topology_targets(
-                island_config.topology, p, epoch=epoch, run_seed=ga_config.seed
-            )
+            adj = topology_targets( island_config.topology, p, epoch=epoch, run_seed=ga_config.seed )
             pops = [s[0] for s in states]
             pops = _migrate_serial(pops, adj, island_config.migration_rate)
-            states = [
-                (pops[i], states[i][1], states[i][2], states[i][3], states[i][4], states[i][5])
-                for i in range(p)
-            ]
+            states = [ (pops[i], states[i][1], states[i][2], states[i][3], states[i][4], states[i][5]) for i in range(p)]
             epoch += 1
-        states = [
-            (pop, rng, ev, hist + [_record(g, pop, n_eval)], n_eval, icfg)
-            for pop, rng, ev, hist, n_eval, icfg in states
-        ]
+
+        states = [ (pop, rng, ev, hist + [_record(g, pop, n_eval)], n_eval, icfg) for pop, rng, ev, hist, n_eval, icfg in states]
 
     wall = timer.elapsed
-    islands = [
-        _finish_result(problem, icfg, pop, hist, n_eval, wall)
-        for pop, rng, ev, hist, n_eval, icfg in states
-    ]
+    islands = [ _finish_result(problem, icfg, pop, hist, n_eval, wall) for pop, rng, ev, hist, n_eval, icfg in states]
+
     return _combine(problem, ga_config, island_config, island_n, islands, wall)
 
 
@@ -313,7 +302,6 @@ def _combine(
 
 
 def _island_worker(payload: dict) -> None:
-    """Child process: evolve one island, pause at migration epochs, put result."""
     problem: Problem = payload["problem"]
     icfg: GAConfig = payload["island_ga"]
     island_cfg: IslandConfig = payload["island_cfg"]
@@ -321,12 +309,14 @@ def _island_worker(payload: dict) -> None:
     in_q: mp.Queue = payload["in_q"]
     out_qs: list = payload["out_qs"]
     barrier: mp.Barrier = payload["barrier"]
+    start_barrier: mp.Barrier = payload["start_barrier"]
     result_q: mp.Queue = payload["result_q"]
     run_seed: int = payload["run_seed"]
     generations: int = payload["generations"]
 
     rng = make_rng(icfg.seed)
     evaluator = SerialEvaluator(problem)
+    start_barrier.wait()
     pop = initialize_population(problem, icfg, rng, evaluator)
     n_eval = icfg.population_size
     history = [_record(0, pop, n_eval)]
@@ -343,19 +333,17 @@ def _island_worker(payload: dict) -> None:
                 )
                 emigrants = select_emigrants(pop, island_cfg.migration_rate)
                 for dest in adj[island_id]:
-                    out_qs[int(dest)].put(emigrants)
+                    out_qs[int(dest)].put((island_id, emigrants))
                 barrier.wait()
-                incoming: list[tuple[np.ndarray, float, float]] = []
-                for _ in range(inbound_counts(adj)[island_id]):
-                    incoming.extend(in_q.get())
-                pop = replace_worst(pop, incoming)
+                arrivals = [in_q.get() for _ in range(inbound_counts(adj)[island_id])]
+                pop = replace_worst(pop, choose_immigrants(arrivals, island_cfg.migration_rate))
                 barrier.wait()
                 epoch += 1
             history.append(_record(g, pop, n_eval))
         result_q.put(
             _finish_result(problem, icfg, pop, history, n_eval, 0.0)
         )
-    except Exception as exc:  # pragma: no cover - re-raised via queue
+    except Exception as exc:
         result_q.put(exc)
 
 
@@ -366,7 +354,6 @@ def run_island_multiprocessing(
     *,
     start_method: str | None = "spawn",
 ) -> IslandGAResult:
-    """One OS process per island; queues + barrier for synchronous migration."""
     cfg = ga_config or GAConfig()
     icfg = island_config or IslandConfig()
     icfg.migration_interval = parse_migration_interval(icfg.migration_interval)
@@ -385,8 +372,9 @@ def run_island_multiprocessing(
     island_n = cfg.population_size // p
     in_qs = [ctx.Queue() for _ in range(p)]
     barrier = ctx.Barrier(p)
+    start_barrier = ctx.Barrier(p + 1)  # p islands + this process
     result_q = ctx.Queue()
-    timer = Timer().start()
+    t_launch = time.perf_counter()
     procs: list[mp.Process] = []
     for i in range(p):
         island_ga = replace(cfg, population_size=island_n, seed=island_seed(cfg.seed, i))
@@ -398,6 +386,7 @@ def run_island_multiprocessing(
             "in_q": in_qs[i],
             "out_qs": in_qs,
             "barrier": barrier,
+            "start_barrier": start_barrier,
             "result_q": result_q,
             "run_seed": cfg.seed,
             "generations": cfg.generations,
@@ -405,6 +394,10 @@ def run_island_multiprocessing(
         proc = ctx.Process(target=_island_worker, args=(payload,), name=f"island-{i}")
         procs.append(proc)
         proc.start()
+
+    start_barrier.wait()
+    startup_seconds = time.perf_counter() - t_launch
+    timer = Timer().start()
 
     islands: list[GAResult] = []
     errors: list[BaseException] = []
@@ -422,4 +415,6 @@ def run_island_multiprocessing(
     wall = timer.elapsed
     for isl in islands:
         isl.wall_seconds = wall
-    return _combine(problem, cfg, icfg, island_n, islands, wall)
+    bundled = _combine(problem, cfg, icfg, island_n, islands, wall)
+    bundled.result.timings["startup_seconds"] = startup_seconds
+    return bundled

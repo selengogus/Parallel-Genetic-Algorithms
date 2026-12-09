@@ -1,5 +1,3 @@
-# Model A with an artificially expensive fitness (+2 ms per evaluation, README §6 E6).
-# This is the case where master–worker should give real speedup.
 model: master_worker
 problem: rastrigin
 problem_params:

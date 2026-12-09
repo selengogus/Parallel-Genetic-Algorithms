@@ -1,0 +1,13 @@
+name: E5b_no_migration
+description: Rastrigin n=30, 4 independent islands, reference for E5.
+seeds: 10
+base:
+  model: island
+  island: {n_islands: 4, migration_interval: inf, migration_rate: 2, topology: ring, policy: best_replace_worst}
+  parallel: {backend: serial}
+  ga: {population_size: 64, generations: 750, crossover_prob: 0.9, elitism: 2}
+  problem: rastrigin
+  problem_params: {n: 30}
+axes:
+- - label: no_migration
+    set: {ga.mutation_prob: 0.01, ga.tournament_size: 2}

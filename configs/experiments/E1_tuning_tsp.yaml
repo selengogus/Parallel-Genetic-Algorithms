@@ -1,0 +1,19 @@
+name: E1_tuning_tsp
+description: >
+  E1 tuning, TSP berlin52: population size (at a fixed budget of 48,000 evaluations),
+  mutation probability and tournament size. Crossover 0.9 and elitism 2 are fixed.
+seeds: 10
+base:
+  model: sequential
+  problem: tsp
+  problem_params: {instance: berlin52, path: data/tsp/berlin52.tsp, known_optimum: 7542}
+  ga: {crossover_prob: 0.9, elitism: 2}
+axes:
+  # same budget for every variant: N × G = 48,000 evaluations
+  - - {label: N60,  set: {ga.population_size: 60,  ga.generations: 800}}
+    - {label: N120, set: {ga.population_size: 120, ga.generations: 400}}
+    - {label: N240, set: {ga.population_size: 240, ga.generations: 200}}
+grid:
+  # p_m = probability of one inversion per child
+  ga.mutation_prob: [0.2, 0.5, 0.8]
+  ga.tournament_size: [2, 3, 5]

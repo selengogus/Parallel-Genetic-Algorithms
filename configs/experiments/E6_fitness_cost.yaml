@@ -1,0 +1,28 @@
+name: E6_fitness_cost
+description: Sequential vs master-worker (4 workers) vs island (4 islands) at increasing fitness cost.
+seeds: 3
+base:
+  model: sequential
+  problem: rastrigin
+  problem_params: {n: 30}
+  ga: {population_size: 64, generations: 150, crossover_prob: 0.9, elitism: 2, mutation_prob: 0.01, tournament_size: 2}
+axes:
+- - label: cost0ms
+    set: {problem_params.eval_cost_ms: 0}
+  - label: cost0.01ms
+    set: {problem_params.eval_cost_ms: 0.01}
+  - label: cost0.1ms
+    set: {problem_params.eval_cost_ms: 0.1}
+  - label: cost1ms
+    set: {problem_params.eval_cost_ms: 1}
+- - label: sequential
+    set: {model: sequential}
+  - label: mw4
+    set:
+      model: master_worker
+      parallel: {backend: process, workers: 4}
+  - label: island4
+    set:
+      model: island
+      island: {n_islands: 4, migration_interval: 10, migration_rate: 2, topology: ring, policy: best_replace_worst}
+      parallel: {backend: process}

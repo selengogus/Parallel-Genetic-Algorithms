@@ -1,5 +1,3 @@
-# Model A, local processes. Same GA settings and seed as tsp_berlin52_seq.yaml
-# ⇒ same best tour. Fitness is cheap here, so expect little or no speedup.
 model: master_worker
 problem: tsp
 problem_params:

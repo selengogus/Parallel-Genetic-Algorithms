@@ -1,0 +1,39 @@
+name: E4_quality
+description: Sequential GA vs island model (4 and 8 islands, ring, M=10, r=2), 30 seeds per problem.
+seeds: 30
+base:
+  model: sequential
+  ga: {population_size: 64, generations: 750, crossover_prob: 0.9, elitism: 2}
+axes:
+- - label: tsp
+    set:
+      problem: tsp
+      problem_params: {instance: berlin52, path: data/tsp/berlin52.tsp, known_optimum: 7542}
+      ga.mutation_prob: 0.8
+      ga.tournament_size: 5
+  - label: rastrigin
+    set:
+      problem: rastrigin
+      problem_params: {n: 30}
+      ga.mutation_prob: 0.01
+      ga.tournament_size: 2
+  - label: knapsack
+    set:
+      problem: knapsack
+      problem_params: {n: 500, correlation: strongly, R: 1000, instance_seed: 0}
+      ga.mutation_prob: 0.002
+      ga.tournament_size: 2
+      ga.population_size: 128
+      ga.generations: 375
+- - label: sequential
+    set: {model: sequential}
+  - label: island4
+    set:
+      model: island
+      island: {n_islands: 4, migration_interval: 10, migration_rate: 2, topology: ring, policy: best_replace_worst}
+      parallel: {backend: serial}
+  - label: island8
+    set:
+      model: island
+      island: {n_islands: 8, migration_interval: 10, migration_rate: 2, topology: ring, policy: best_replace_worst}
+      parallel: {backend: serial}

@@ -1,0 +1,19 @@
+name: E1_tuning_rastrigin
+description: >
+  E1 tuning, Rastrigin n=30: population size (at a fixed budget of 48,000 evaluations),
+  mutation probability and tournament size. Crossover 0.9 and elitism 2 are fixed.
+seeds: 10
+base:
+  model: sequential
+  problem: rastrigin
+  problem_params: {n: 30}
+  ga: {crossover_prob: 0.9, elitism: 2}
+axes:
+  # same budget for every variant: N × G = 48,000 evaluations
+  - - {label: N60,  set: {ga.population_size: 60,  ga.generations: 800}}
+    - {label: N120, set: {ga.population_size: 120, ga.generations: 400}}
+    - {label: N240, set: {ga.population_size: 240, ga.generations: 200}}
+grid:
+  # p_m = per-gene probability (1/n ≈ 0.033)
+  ga.mutation_prob: [0.01, 0.033, 0.1]
+  ga.tournament_size: [2, 3, 5]

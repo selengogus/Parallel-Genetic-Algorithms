@@ -1,0 +1,19 @@
+name: E7_multi_machine
+description: Master-worker with FastAPI workers, Rastrigin +1 ms per evaluation.
+seeds: 3
+base:
+  model: master_worker
+  problem: rastrigin
+  problem_params: {n: 30, eval_cost_ms: 1}
+  ga: {population_size: 64, generations: 750, crossover_prob: 0.9, elitism: 2, mutation_prob: 0.01, tournament_size: 2}
+axes:
+- - label: local_2
+    set:
+      parallel:
+        backend: http
+        worker_urls: ['http://127.0.0.1:8001', 'http://127.0.0.1:8002']
+  - label: remote_4
+    set:
+      parallel:
+        backend: http
+        worker_urls: ['http://192.168.1.10:8001', 'http://192.168.1.10:8002', 'http://192.168.1.11:8001', 'http://192.168.1.11:8002']

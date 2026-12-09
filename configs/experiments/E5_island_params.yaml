@@ -1,0 +1,18 @@
+name: E5_island_params
+description: 'Rastrigin n=30, 4 islands: M in {5,10,25,50}, r in {1,2,5}, topology in {ring, fully_connected, random};
+  plus no migration.'
+seeds: 10
+base:
+  model: island
+  island: {n_islands: 4, migration_interval: 10, migration_rate: 2, topology: ring, policy: best_replace_worst}
+  parallel: {backend: serial}
+  ga: {population_size: 64, generations: 750, crossover_prob: 0.9, elitism: 2}
+  problem: rastrigin
+  problem_params: {n: 30}
+axes:
+- - label: rastrigin
+    set: {ga.mutation_prob: 0.01, ga.tournament_size: 2}
+grid:
+  island.topology: [ring, fully_connected, random]
+  island.migration_interval: [5, 10, 25, 50]
+  island.migration_rate: [1, 2, 5]

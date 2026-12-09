@@ -1,12 +1,3 @@
-#!/usr/bin/env python3
-"""Run one GA from a YAML config and optionally append a CSV row (Phase 4).
-
-YAML ``model``:
-  sequential     – baseline
-  master_worker  – Model A; ``parallel.backend`` = ``process`` or ``http``
-  island         – Model B; see ``island:`` (n_islands, migration_interval, ...)
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -17,14 +8,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-import yaml  # noqa: E402
+import yaml
 
-from pga.core.ga import GAConfig, GAResult, run_sequential  # noqa: E402
-from pga.parallel.island_mp import IslandConfig, parse_migration_interval, run_island_multiprocessing  # noqa: E402
-from pga.parallel.master_worker import ProcessPoolEvaluator, run_master_worker  # noqa: E402
-from pga.problems.base import Problem  # noqa: E402
-from pga.problems.registry import build_problem  # noqa: E402
-from pga.utils.results import append_csv, row_from_result  # noqa: E402
+from pga.core.ga import GAConfig, GAResult, run_sequential
+from pga.parallel.island_mp import ( IslandConfig, parse_migration_interval, run_island_multiprocessing,run_islands_serial,)
+from pga.parallel.master_worker import ProcessPoolEvaluator, run_master_worker 
+from pga.problems.base import Problem
+from pga.problems.registry import build_problem
+from pga.utils.results import append_csv, row_from_result
 
 
 def load_config(path: Path) -> dict:
@@ -41,11 +32,13 @@ def ga_from_dict(data: dict) -> GAConfig:
         "elitism",
         "seed",
     }
+
     return GAConfig(**{k: data[k] for k in keys if k in data})
 
 
 def island_from_dict(data: dict, ga_cfg: GAConfig) -> IslandConfig:
     interval = parse_migration_interval(data.get("migration_interval", 10))
+
     cfg = IslandConfig(
         n_islands=int(data.get("n_islands", data.get("p", 4))),
         migration_interval=interval,
@@ -53,6 +46,7 @@ def island_from_dict(data: dict, ga_cfg: GAConfig) -> IslandConfig:
         topology=str(data.get("topology", "ring")),
         policy=str(data.get("policy", "best_replace_worst")),
     )
+
     cfg.validate(ga_cfg.population_size)
     return cfg
 
@@ -84,18 +78,27 @@ def run_from_config(cfg: dict, *, workers: int | None = None) -> tuple[Problem, 
             with HttpEvaluator(cfg["problem"], cfg.get("problem_params"), urls) as ev:
                 result = run_master_worker(problem, ga_cfg, evaluator=ev)
             return problem, result, {"backend": "http", "workers": len(urls), "worker_urls": urls}
+        
         raise SystemExit(f"unknown parallel.backend {backend!r} (process | http)")
 
     if model == "island":
         island_raw = dict(cfg.get("island") or par)
         icfg = island_from_dict(island_raw, ga_cfg)
-        bundled = run_island_multiprocessing(problem, ga_cfg, icfg)
+        backend = par.get("backend", "process")
+
+        if backend == "serial":
+            bundled = run_islands_serial(problem, ga_cfg, icfg)
+        elif backend == "process":
+            bundled = run_island_multiprocessing(problem, ga_cfg, icfg)
+        else:
+            raise SystemExit(f"unknown parallel.backend {backend!r} for islands (process | serial)")
+        
         extra = {
             "n_islands": icfg.n_islands,
             "topology": icfg.topology,
             "migration_interval": icfg.migration_interval,
             "migration_rate": icfg.migration_rate,
-            "backend": "island_mp",
+            "backend": "island_mp" if backend == "process" else "island_serial",
         }
         return problem, bundled.result, extra
 
@@ -107,8 +110,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", required=True, type=Path, help="YAML experiment config")
     parser.add_argument("--workers", type=int, default=None, help="override parallel.workers")
     parser.add_argument("--seed", type=int, default=None, help="override ga.seed")
-    parser.add_argument("--output", type=Path, default=None, help="append one CSV row (Phase 4)")
+    parser.add_argument("--output", type=Path, default=None, help="append one CSV row")
     parser.add_argument("--show-chromosome", action="store_true", help="print the best chromosome")
+    
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)

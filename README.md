@@ -274,8 +274,11 @@ parallel-ga/
 - [x] `analyze.py`: plots, tables, statistical tests (Mann–Whitney if SciPy is installed)
 
 ### Phase 5 — Run experiments
-- [ ] E1 tuning → fix parameters
-- [ ] E2–E6 (run long batches overnight)
+- [x] Campaign runner + one spec per experiment → `experiments/campaign.py`, `configs/experiments/`
+- [x] Island fixes before measuring: full topology takes only `r` immigrants, process version reproducible, start-up time excluded
+- [x] E1 tuning → fix parameters (`results/E1_*_summary.csv`)
+- [ ] E4, E5 quality runs (any machine)
+- [ ] E2, E3, E6 timing runs (on the machine you report)
 - [ ] E7 on multiple machines if available (lab PCs / cloud VMs)
 
 ### Phase 6 — Analysis & report
@@ -386,7 +389,8 @@ python experiments/run.py --config configs/tsp_island.yaml
 | `island.migration_interval` | `M` (`inf` / `null` = no migration) |
 | `island.migration_rate` | `r` individuals |
 | `island.topology` | `ring`, `fully_connected`, or `random` |
-| `island.policy` | `best_replace_worst` |
+| `island.policy` | `best_replace_worst` (each island keeps the best `r` arrivals and replaces its worst `r`) |
+| `parallel.backend` | `process` (default, one process per island) or `serial` (same result, one process; for quality-only runs) |
 
 ### Phase 4 — CSV + analyse (not overnight E1–E6)
 
@@ -396,7 +400,41 @@ python experiments/run_batch.py --batch configs/batch_smoke.yaml --output result
 python experiments/analyze.py --results results/runs.csv --plot results/models.png
 ```
 
-Overnight E1–E6 (Phase 5) is still to do: raise `R`, `generations`, and seeds in the YAML files. Island MPI is optional.
+For the full E1–E7 campaign use `experiments/campaign.py` (Phase 5 below). Island MPI is optional.
+
+### Phase 5 — experiment campaign (E1–E7)
+
+Each experiment is a spec in `configs/experiments/` (base config + seeds + the parameters to vary).
+`campaign.py` runs every combination × every seed and appends one row per run to
+`results/<experiment>.csv`, then writes `results/<experiment>_summary.csv` (mean ± std, median, best, gap, time).
+It is **resumable**: stop with Ctrl+C, run the same command again, finished runs are skipped.
+
+```bash
+python experiments/campaign.py --list configs/experiments/E*.yaml     # how many runs each one has
+python experiments/campaign.py --quick configs/experiments/E3_island_speedup.yaml   # 2-minute check
+
+# quality experiments: any machine, can run at the same time as each other
+python experiments/campaign.py configs/experiments/E1_*.yaml
+python experiments/campaign.py configs/experiments/E4_quality.yaml
+python experiments/campaign.py configs/experiments/E5_island_params.yaml configs/experiments/E5b_no_migration.yaml
+
+# timing experiments: on the machine you report, with nothing else running
+python experiments/campaign.py configs/experiments/E2_master_worker_speedup.yaml \
+    configs/experiments/E3_island_speedup.yaml configs/experiments/E6_fitness_cost.yaml
+```
+
+| Experiment | Question | Where | Runs |
+|---|---|---|---|
+| E1 `E1_tuning_*` | best N, p_m, k per problem (fixed budget 48,000 evaluations) | any | 3 × 270 |
+| E2 `E2_master_worker_speedup` | master–worker speedup, p = 1, 2, 4, 8 | your machine, alone | 60 |
+| E3 `E3_island_speedup` | island speedup, p = 1, 2, 4, 8 | your machine, alone | 75 |
+| E4 `E4_quality` | sequential vs 4 / 8 islands, 30 seeds | any | 270 |
+| E5 `E5_island_params` (+ `E5b`) | M × r × topology on Rastrigin | any | 360 + 10 |
+| E6 `E6_fitness_cost` | which model wins as fitness gets expensive | your machine, alone | 36 |
+| E7 `E7_multi_machine` | FastAPI workers on several machines (optional, edit URLs) | several machines | 6 |
+
+Tuned settings (from E1, used by E2–E6): N = 64, G = 750, crossover 0.9, elitism 2;
+TSP p_m = 0.8, k = 5; Rastrigin (n = 30) p_m = 0.01, k = 2; knapsack (n = 500, strongly correlated) N = 128, G = 375, p_m = 0.002, k = 2.
 
 ---
 
