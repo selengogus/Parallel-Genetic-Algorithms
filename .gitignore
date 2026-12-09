@@ -11,7 +11,8 @@ build/
 .mypy_cache/
 .ruff_cache/
 .DS_Store
-results/*
+results/quick/
+!results/*.csv
 !results/.gitkeep
 *.csv
 !data/**

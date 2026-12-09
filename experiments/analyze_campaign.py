@@ -409,9 +409,191 @@ def table_e3_quality(res: Path) -> str:
             + _md_table(g, {c: ".5g" for c in g.columns if c != "problem"}))
 
 
+# E8 - E10
+
+EFS_ORDER = ["standard", "ga_slow_rate", "ga_fast_rate", "standard_half", "efs", "island4", "island8"]
+EFS_LABEL = {
+    "standard": "standard GA",
+    "ga_slow_rate": "GA, slow rate",
+    "ga_fast_rate": "GA, fast rate",
+    "standard_half": "GA, half budget",
+    "efs": "EFS",
+    "island4": "4 islands",
+    "island8": "8 islands",
+}
+NEUTRAL = "#a3a3a3"
+
+
+def _efs_color(model: str) -> str:
+    return BLUE if model == "efs" else ORANGE if model.startswith("island") else NEUTRAL
+
+
+def table_e8(res: Path) -> tuple[str, pd.DataFrame]:
+    rows = []
+    for prob in ("tsp", "rastrigin", "knapsack"):
+        path = res / f"E8_efs_tuning_{prob}.csv"
+        if not path.is_file():
+            continue
+        d = pd.read_csv(path)
+        g = d.groupby("variant", sort=False)["best_objective"].agg(["mean", "std"]).reset_index()
+        g = g.sort_values("mean", ascending=LOWER_IS_BETTER[prob])
+        best, worst = g.iloc[0], g.iloc[-1]
+        parts = dict(x.split("=") for x in best["variant"].split("/"))
+        # effect of G_in, averaged over the mutation rates
+        d["G_in"] = d["variant"].str.extract(r"sub_generations=(\d+)").astype(int)
+        by_gin = d.groupby("G_in")["best_objective"].mean()
+        rows.append({
+            "problem": PROBLEM_NAME[prob],
+            "configs": len(g),
+            "best slow rate": float(parts["slow_mutation"]),
+            "best fast rate": float(parts["fast_mutation"]),
+            "best G_in": int(parts["sub_generations"]),
+            "best mean ± std": f"{best['mean']:.5g} ± {best['std']:.2g}",
+            "worst config mean": f"{worst['mean']:.5g}",
+            "mean by G_in": ", ".join(f"{k}: {v:.4g}" for k, v in by_gin.items()),
+        })
+    df = pd.DataFrame(rows)
+    return ("## Table 7 — E8 EFS tuning (10 seeds per config, same evaluations as the tuned standard GA)\n\n"
+            + _md_table(df)), df
+
+
+def efs_quality(res: Path, out: Path) -> tuple[str, pd.DataFrame]:
+    d = pd.read_csv(res / "E9_efs_quality.csv")
+    d[["prob", "model"]] = d["variant"].apply(lambda v: pd.Series(_split(v)))
+    if (res / "E4b_quality_equal_budget.csv").is_file():
+        b = pd.read_csv(res / "E4b_quality_equal_budget.csv")
+        b[["prob", "model"]] = b["variant"].apply(lambda v: pd.Series(_split(v)))
+        b["model"] = b["model"].str.replace("_equal", "", regex=False)
+        d = pd.concat([d, b], ignore_index=True)
+    probs = [p for p in ("tsp", "rastrigin", "knapsack") if p in set(d["prob"])]
+    models = [m for m in EFS_ORDER if m in set(d["model"])]
+
+    fig, axes = plt.subplots(1, len(probs), figsize=(4.6 * len(probs), 4.4))
+    axes = np.atleast_1d(axes)
+    for ax, prob in zip(axes, probs):
+        ms = [m for m in models if not d[(d["prob"] == prob) & (d["model"] == m)].empty]
+        data = [d[(d["prob"] == prob) & (d["model"] == m)]["best_objective"].to_numpy() for m in ms]
+        bp = ax.boxplot(data, widths=0.55, patch_artist=True,
+                        medianprops={"color": TEXT, "linewidth": 1.5},
+                        whiskerprops={"color": TEXT_2}, capprops={"color": TEXT_2},
+                        flierprops={"marker": "o", "markersize": 3, "markerfacecolor": TEXT_2, "markeredgecolor": "none"})
+        for patch, m in zip(bp["boxes"], ms):
+            patch.set_facecolor(_efs_color(m))
+            patch.set_edgecolor("white")
+        ax.set_xticks(range(1, len(ms) + 1), [EFS_LABEL[m] for m in ms], fontsize=9, rotation=35, ha="right",
+                      rotation_mode="anchor")
+        ax.set_title(PROBLEM_NAME[prob], loc="left")
+        ax.set_ylabel("best value found (" + ("lower" if LOWER_IS_BETTER[prob] else "higher") + " is better)")
+        if prob == "rastrigin":
+            ax.set_yscale("log")
+        ax.grid(axis="x", visible=False)
+    fig.suptitle("E9 — Evolving Fast and Slow vs standard GAs (same evaluations, 30 seeds; islands from E4b)",
+                 x=0.01, ha="left", fontweight="bold", fontsize=11)
+    fig.tight_layout()
+    _save(fig, out, "fig6_efs_quality")
+
+    rows, pvals = [], []
+    for prob in probs:
+        efs = d[(d["prob"] == prob) & (d["model"] == "efs")]["best_objective"].to_numpy()
+        for m in models:
+            if m == "efs":
+                continue
+            other = d[(d["prob"] == prob) & (d["model"] == m)]["best_objective"].to_numpy()
+            if len(other) < 2 or len(efs) < 2:
+                continue
+            p = stats.mannwhitneyu(efs, other, alternative="two-sided").pvalue
+            a = a12(efs, other, LOWER_IS_BETTER[prob])
+            pvals.append(p)
+            rows.append({"problem": PROBLEM_NAME[prob], "EFS vs": EFS_LABEL[m],
+                         "median EFS": float(np.median(efs)), "median other": float(np.median(other)),
+                         "p (Mann–Whitney)": p, "A12 (EFS better)": a, "effect": a12_size(a),
+                         "winner": ("EFS" if a > 0.5 else "other") if a12_size(a) != "negligible" else "tie"})
+    for r, ph in zip(rows, holm(pvals)):
+        r["p Holm"] = ph
+        r["significant (α=0.05)"] = "yes" if ph < 0.05 else "no"
+        if ph >= 0.05:
+            r["winner"] = "no significant difference"
+    t = pd.DataFrame(rows)
+    md = ("## Table 8 — E9 accuracy: EFS vs standard GAs and islands (30 seeds, Mann–Whitney U, Holm-corrected)\n\n"
+          "A12 = probability that a random EFS run beats a random run of the other method "
+          "(0.5 = no difference; ≥0.71 large). Islands come from E4b (same seeds, same evaluations).\n\n")
+    md += _md_table(t, {"p (Mann–Whitney)": ".2g", "p Holm": ".2g", "A12 (EFS better)": ".2f",
+                        "median EFS": ".5g", "median other": ".5g"})
+    # who contributes: share of the merged population coming from the fast GA
+    efs_rows = d[(d["model"] == "efs") & d.get("extra", pd.Series(dtype=str)).notna()] if "extra" in d else pd.DataFrame()
+    if not efs_rows.empty:
+        import json as _json
+
+        share = efs_rows.assign(
+            fast_share=efs_rows["extra"].apply(lambda x: _json.loads(x).get("fast_share_mean", np.nan)),
+            best_fast=efs_rows["extra"].apply(lambda x: _json.loads(x).get("best_from_fast", np.nan)),
+        ).groupby("prob")[["fast_share", "best_fast"]].mean().reindex(probs)
+        share.index = [PROBLEM_NAME[p] for p in share.index]
+        share = share.reset_index().rename(columns={"index": "problem",
+                                                    "fast_share": "share of merged N from fast GA",
+                                                    "best_fast": "sub-generations where fast GA had the best"})
+        md += ("\n\n### Table 8b — who contributes in EFS (mean over sub-generations and seeds)\n\n"
+               + _md_table(share, {c: ".0%" for c in share.columns if c != "problem"}))
+    return md, t
+
+
+def efs_speed(res: Path, out: Path) -> tuple[str, pd.DataFrame]:
+    d = pd.read_csv(res / "E10_efs_speed.csv")
+    d[["prob", "model"]] = d["variant"].apply(lambda v: pd.Series(_split(v)))
+    t = d.groupby(["prob", "model"], sort=False).agg(time=("wall_seconds", "mean"),
+                                                     evals=("n_evaluations", "mean")).reset_index()
+    probs = list(dict.fromkeys(t["prob"]))
+    backends = [("efs_serial", "EFS, 1 process"), ("efs_process", "EFS, 2 processes"),
+                ("efs_http", "EFS, 2 FastAPI workers")]
+    colors = {"efs_serial": BLUE, "efs_process": ORANGE, "efs_http": AQUA}
+    rows = []
+    for prob in probs:
+        g = t[t["prob"] == prob].set_index("model")
+        base = g.loc["standard"]
+        row = {"problem": PROBLEM_NAME.get(prob, prob), "T standard GA [s]": base["time"]}
+        for key, label in backends:
+            if key in g.index:
+                r = g.loc[key]
+                row[label] = (base["time"] / base["evals"]) / (r["time"] / r["evals"])
+                row[f"T {label} [s]"] = r["time"]
+        rows.append(row)
+    table = pd.DataFrame(rows)
+    speed_cols = [label for _, label in backends if label in table]
+    time_cols = [f"T {label} [s]" for label in speed_cols]
+    table = table[["problem", "T standard GA [s]", *speed_cols, *time_cols]]
+
+    fig, ax = plt.subplots(figsize=(7.2, 4.2))
+    x = np.arange(len(probs))
+    width = 0.24
+    for i, (key, label) in enumerate(backends):
+        if label not in table:
+            continue
+        vals = table[label].to_numpy()
+        bars = ax.bar(x + (i - 1) * width, vals, width - 0.03, color=colors[key], label=label, zorder=3)
+        for rect, v in zip(bars, vals):
+            ax.annotate(f"{v:.2f}×", (rect.get_x() + rect.get_width() / 2, v), xytext=(0, 3),
+                        textcoords="offset points", ha="center", fontsize=8, color=TEXT)
+    ax.axhline(1, color=TEXT_2, linewidth=1, zorder=2)
+    ax.axhline(2, color=TEXT_2, linestyle="--", linewidth=1.2, zorder=2)
+    ax.annotate("ideal with 2 machines", (x[-1] + 0.45, 2), xytext=(0, 4), textcoords="offset points",
+                ha="right", fontsize=9, color=TEXT_2)
+    ax.set_xticks(x, [PROBLEM_NAME.get(p, p) for p in probs])
+    ax.set_ylim(0, 2.6)
+    ax.set_ylabel("speedup per evaluation\nover the standard GA")
+    ax.set_title("E10 — EFS speed: the two GAs on 2 processes or 2 FastAPI workers", loc="left")
+    ax.legend(loc="upper left", ncols=3, bbox_to_anchor=(0, 1.0))
+    ax.grid(axis="x", visible=False)
+    _save(fig, out, "fig7_efs_speed")
+
+    fmt = {c: ".2f" for c in table.columns if c != "problem"}
+    md = ("## Table 9 — E10 EFS speed (3 seeds; speedup per evaluation over the tuned standard GA; "
+          "ideal with two machines = 2×)\n\n" + _md_table(table, fmt))
+    return md, table
+
+
 # MAIN
 def machine_line(res: Path) -> str:
-    for name in ("E2_master_worker_speedup.csv", "E3_island_speedup.csv", "E6_fitness_cost.csv"):
+    for name in ("E2_master_worker_speedup.csv", "E3_island_speedup.csv", "E6_fitness_cost.csv", "E10_efs_speed.csv"):
         p = res / name
         if p.is_file():
             r = pd.read_csv(p).iloc[0]
@@ -455,6 +637,16 @@ def main(argv: list[str] | None = None) -> int:
         sections.append(md)
     if (res / "E6_fitness_cost.csv").is_file():
         md, tables["table6_e6_cost"] = fitness_cost(res, out)
+        sections.append(md)
+
+    if any(res.glob("E8_efs_tuning_*.csv")):
+        md, tables["table7_e8_efs_tuning"] = table_e8(res)
+        sections.append(md)
+    if (res / "E9_efs_quality.csv").is_file():
+        md, tables["table8_e9_efs_quality"] = efs_quality(res, out)
+        sections.append(md)
+    if (res / "E10_efs_speed.csv").is_file():
+        md, tables["table9_e10_efs_speed"] = efs_speed(res, out)
         sections.append(md)
 
     (out / "tables.md").write_text("\n\n".join(s for s in sections if s) + "\n", encoding="utf-8")

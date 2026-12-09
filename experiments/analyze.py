@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""Summarise results CSV: table, optional plot, Wilcoxon if SciPy is present.
-
-Not a 30-run campaign. Point this at whatever ``run.py --output`` wrote.
-"""
+"""Summarise results CSV"""
 
 from __future__ import annotations
 

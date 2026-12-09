@@ -14,9 +14,11 @@ A genetic algorithm is a population-based metaheuristic: it keeps a set of candi
 This project will:
 
 1. implement a **sequential GA** as the baseline,
-2. implement **two parallel GA models**: master–worker (global) and island (coarse-grained),
-3. apply all versions to **three optimization problems** with different encodings,
-4. measure **performance** (speedup, efficiency, scalability) and **solution quality**, and compare the models.
+2. implement **Evolving Fast and Slow (EFS)** — the course's main task: two parallel GAs with a high
+   ("fast") and a low ("slow") mutation rate, run on separate machines through FastAPI and merged by a master,
+3. implement **two classic parallel GA models**: master–worker (global) and island (coarse-grained, the bonus comparison),
+4. apply all versions to **three optimization problems** with different encodings,
+5. measure **performance** (speedup, efficiency, scalability) and **solution quality**, and compare the models.
 
 ### Research questions
 
@@ -24,6 +26,7 @@ This project will:
 - **RQ2 – Quality:** Does parallelization change solution quality? (The island model changes the search dynamics itself, not only the speed.)
 - **RQ3 – Problem dependence:** How does the cost of the fitness function affect which parallel model works best?
 - **RQ4 – Island parameters:** How do migration interval, migration rate and topology affect quality and speed?
+- **RQ5 – EFS:** Does combining a fast and a slow GA beat standard GAs (accuracy and speed), and how does it compare with islands?
 
 ---
 
@@ -96,7 +99,32 @@ The population is split into `p` islands of size `N/p`. Each island runs its own
 - Communication is **rare**, so it scales well even with cheap fitness.
 - It changes the search: islands keep diversity and can avoid premature convergence, so quality may **improve**, not just speed.
 
-**(Optional) Model C — Cellular GA:** individuals on a 2-D grid, each mating only with neighbours. Only if time allows.
+**Model C — Evolving Fast and Slow (EFS)** (course task; Cetin & Gundogmus, arXiv:2005.05268)
+Two GAs start from the **same** population of `N` and differ only in their mutation rate:
+
+- **fast** GA: high rate `μ_fast` → long jumps, exploration
+- **slow** GA: low rate `μ_slow` → short steps, exploitation
+
+```
+P ← N random individuals                         (master)
+repeat until G generations are used:
+    F ← GA(copy of P, μ_fast, G_in generations)  ┐ in parallel, on the "fast" and
+    S ← GA(copy of P, μ_slow, G_in generations)  ┘ the "slow" machine (FastAPI)
+    P ← best N of F ∪ S                          (master: one "sub-generation")
+```
+
+| Parameter | Symbol | Meaning |
+|---|---|---|
+| Fast mutation rate | `μ_fast` | paper: 0.9–1.0 |
+| Slow mutation rate | `μ_slow` | paper: 0.1 |
+| Sub-generation length | `G_in` | generations each GA runs before the master merges (not fixed in the paper) |
+
+- Merging needs no new evaluations (every individual returns with its value) and never loses the best solution.
+- Budget: both GAs together do `2 · G_in · (N − e)` evaluations per sub-generation, so EFS with `G` generations
+  costs the same as a standard GA with `2G` generations and the same `N`.
+- With two machines the ideal speedup is 2×.
+
+**(Optional) Model D — Cellular GA:** individuals on a 2-D grid, each mating only with neighbours. Only if time allows.
 
 ### 2.4 Performance metrics
 
@@ -291,6 +319,14 @@ parallel-ga/
 - [ ] Write the report: intro, background, method, implementation, experiments, results, discussion, conclusion
 - [ ] Prepare presentation slides + a short demo
 
+### Phase 6b — Evolving Fast and Slow (course tasks 1, 2, 4)
+- [x] EFS algorithm: fast + slow GA from the same population, merge to the best `N` every `G_in` generations → `src/pga/parallel/efs.py`
+- [x] Backends: one process, two local processes, two FastAPI workers ("fast" + "slow" machine, `/efs/evolve`) — same result on all (tested)
+- [x] `model: efs` in `run.py`; experiment specs E8 (tuning) + generator for E9/E10 (`experiments/make_efs_specs.py`)
+- [x] Figures and tables for E8–E10 in `analyze_campaign.py` (islands from E4b as the bonus comparison)
+- [ ] Run E8 → `make_efs_specs.py` → E9, E10 (on the machine you report)
+- [ ] Interpret EFS vs standard GA vs islands (RQ5)
+
 ### Phase 7 — Final polish
 - [ ] Clean code, docstrings, final README with "how to run"
 - [ ] Make sure every figure in the report can be regenerated with one command
@@ -437,15 +473,53 @@ python experiments/campaign.py configs/experiments/E2_master_worker_speedup.yaml
 | E5 `E5_island_params` (+ `E5b`) | M × r × topology on Rastrigin | any | 360 + 10 |
 | E6 `E6_fitness_cost` | which model wins as fitness gets expensive | your machine, alone | 36 |
 | E7 `E7_multi_machine` | FastAPI workers on several machines (optional, edit URLs) | several machines | 6 |
+| E8 `E8_efs_tuning_*` | EFS: fast rate × slow rate × `G_in` per problem | any | 3 × 120 |
+| E9 `E9_efs_quality` (generated) | EFS vs standard GA, GA with only the slow / only the fast rate, half-budget GA; 30 seeds | any | 450 |
+| E10 `E10_efs_speed` (generated) | EFS on 1 process / 2 processes / 2 FastAPI workers vs standard GA | your machine, alone + 2 workers | 48 |
+
+### Evolving Fast and Slow (E8 → E9, E10)
+
+```bash
+# 1. tune EFS (quality only; the three can run at the same time in three terminals)
+python experiments/campaign.py configs/experiments/E8_efs_tuning_tsp.yaml
+python experiments/campaign.py configs/experiments/E8_efs_tuning_rastrigin.yaml
+python experiments/campaign.py configs/experiments/E8_efs_tuning_knapsack.yaml
+
+# 2. write E9 and E10 from the best E8 settings
+python experiments/make_efs_specs.py
+
+# 3. accuracy: EFS vs standard GAs (quality only)
+python experiments/campaign.py configs/experiments/E9_efs_quality.yaml
+
+# 4. speed (timing: nothing else running). First start the fast and slow workers in another terminal:
+python experiments/launch_workers.py --n 2          # fast = :8001, slow = :8002
+python experiments/campaign.py configs/experiments/E10_efs_speed.yaml
+```
+
+Run one EFS config by hand:
+
+```bash
+python experiments/run.py --config configs/rastrigin_efs.yaml
+```
+
+| Key | Meaning |
+|---|---|
+| `model: efs` | Evolving Fast and Slow |
+| `ga.generations` | generations **each** of the two GAs runs (half of a standard GA's for the same evaluations) |
+| `ga.mutation_prob` | not used: each GA has its own rate below |
+| `efs.fast_mutation` / `efs.slow_mutation` | `μ_fast` / `μ_slow` |
+| `efs.sub_generations` | `G_in`, generations between two merges |
+| `parallel.backend` | `serial` (one process), `process` (two local processes) or `http` (two FastAPI workers) |
+| `parallel.fast_url` / `parallel.slow_url` | the two workers for `http` (start them with `launch_workers.py` or on other machines with `--host 0.0.0.0`) |
 
 ### Phase 6 — figures, tables, statistics
 
 ```bash
-python experiments/analyze_campaign.py
+python experiments/analyze_campaign.py          # reads results/E*.csv, writes results/report/
 ```
 
 Writes `fig1_master_worker_speedup`, `fig2_island_speedup`, `fig3_quality`, `fig4_island_params`,
-`fig5_fitness_cost` (PNG + PDF) and `tables.md` (all tables, Mann–Whitney U + Holm, A12 effect sizes,
+`fig5_fitness_cost`, `fig6_efs_quality`, `fig7_efs_speed` (PNG + PDF) and `tables.md` (all tables, Mann–Whitney U + Holm, A12 effect sizes,
 Kruskal–Wallis for E5), plus one CSV per table.
 
 Tuned settings (from E1, used by E2–E6): N = 64, G = 750, crossover 0.9, elitism 2;
@@ -460,4 +534,4 @@ TSP p_m = 0.8, k = 5; Rastrigin (n = 30) p_m = 0.01, k = 2; knapsack (n = 500, s
 - D. E. Goldberg, *Genetic Algorithms in Search, Optimization and Machine Learning*, 1989.
 - G. Reinelt, "TSPLIB — A traveling salesman problem library," *ORSA J. Computing*, 1991.
 - D. Pisinger, "Where are the hard knapsack problems?", *Computers & Operations Research*, 2005.
-- U. Cetin & Y. E. Gundogmus, "Feature Selection with Evolving, Fast and Slow Using Two Parallel Genetic Algorithms," arXiv:2005.05268. (course Project 2; implement after the island model.)
+- U. Cetin & Y. E. Gundogmus, "Feature Selection with Evolving, Fast and Slow Using Two Parallel Genetic Algorithms," arXiv:2005.05268. (course Project 2 — implemented as Model C, `src/pga/parallel/efs.py`.)

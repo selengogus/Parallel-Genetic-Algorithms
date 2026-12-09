@@ -53,7 +53,11 @@ FIELDS = [
     "machine",
     "python",
     "timestamp",
+    "extra",
 ]
+
+# run.py "extra" keys that already have their own column
+_EXTRA_IN_COLUMNS = {"backend", "workers", "n_islands", "topology", "migration_interval", "migration_rate"}
 
 # ** READING EXPERIMENT SPECS **
 
@@ -174,6 +178,7 @@ def run_one(name: str, label: str, cfg: dict, overrides: dict, seed: int) -> dic
         "machine": f"{platform.system()} {platform.machine()}",
         "python": platform.python_version(),
         "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "extra": json.dumps({k: v for k, v in extra.items() if k not in _EXTRA_IN_COLUMNS}, sort_keys=True, default=str),
     }
 
 
@@ -187,11 +192,15 @@ def done_runs(csv_path: Path) -> set[tuple[str, int]]:
 def append_row(csv_path: Path, row: dict) -> None:
     csv_path.parent.mkdir(parents=True, exist_ok=True)
     new = not csv_path.is_file()
+    fields = FIELDS
+    if not new:
+        with csv_path.open(encoding="utf-8", newline="") as fh:
+            fields = next(csv.reader(fh), FIELDS) or FIELDS
     with csv_path.open("a", encoding="utf-8", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=FIELDS)
+        writer = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
         if new:
             writer.writeheader()
-        writer.writerow({k: row.get(k, "") for k in FIELDS})
+        writer.writerow({k: row.get(k, "") for k in fields})
 
 
 # ** SUMMARY PER VARIANT **

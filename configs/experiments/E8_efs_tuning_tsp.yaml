@@ -1,0 +1,14 @@
+name: E8_efs_tuning_tsp
+description: 'EFS tuning on tsp: fast mutation × slow mutation × sub-generation length G_in, at the same number
+  of evaluations as the tuned standard GA.'
+seeds: 10
+base:
+  model: efs
+  problem: tsp
+  problem_params: {instance: berlin52, path: data/tsp/berlin52.tsp, known_optimum: 7542}
+  ga: {population_size: 64, generations: 375, crossover_prob: 0.9, tournament_size: 5, elitism: 2}
+  parallel: {backend: serial}
+grid:
+  efs.slow_mutation: [0.1, 0.4]
+  efs.fast_mutation: [0.8, 1.0]
+  efs.sub_generations: [1, 5, 20]

@@ -1,0 +1,14 @@
+name: E8_efs_tuning_knapsack
+description: 'EFS tuning on knapsack: fast mutation × slow mutation × sub-generation length G_in, at the same number
+  of evaluations as the tuned standard GA.'
+seeds: 10
+base:
+  model: efs
+  problem: knapsack
+  problem_params: {n: 500, correlation: strongly, R: 1000, instance_seed: 0}
+  ga: {population_size: 128, generations: 188, crossover_prob: 0.9, tournament_size: 2, elitism: 2}
+  parallel: {backend: serial}
+grid:
+  efs.slow_mutation: [0.001, 0.002]
+  efs.fast_mutation: [0.01, 0.05]
+  efs.sub_generations: [1, 5, 20]

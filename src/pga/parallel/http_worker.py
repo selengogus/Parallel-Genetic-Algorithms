@@ -35,6 +35,22 @@ class EvaluateResponse(BaseModel):
     compute_seconds: float
 
 
+class EFSEvolveRequest(BaseModel):
+    problem_id: str
+    chromosomes: list[list[float]]
+    objectives: list[float]
+    ga: dict  # GAConfig fields
+    generations: int
+    seed: int
+
+
+class EFSEvolveResponse(BaseModel):
+    chromosomes: list[list[float]]
+    objectives: list[float]
+    n_evaluations: int
+    compute_seconds: float
+
+
 def problem_id_for(kind: str, params: dict) -> str:
     """same config so same id on every worker."""
     blob = json.dumps({"problem": kind.lower(), "params": params}, sort_keys=True, default=str)
@@ -82,6 +98,31 @@ def create_app() -> FastAPI:
         return EvaluateResponse(
             objectives=[float(v) for v in objectives],
             compute_seconds=time.perf_counter() - t0,
+        )
+
+    @app.post("/efs/evolve", response_model=EFSEvolveResponse)
+    def efs_evolve(req: EFSEvolveRequest) -> EFSEvolveResponse:
+        """run a few GA generations from the masters population"""
+        from pga.core.ga import GAConfig
+        from pga.parallel.efs import evolve_from, population_from_arrays
+
+        problem = problems.get(req.problem_id)
+        if problem is None:
+            raise HTTPException(status_code=404, detail="unknown problem_id; call /setup first")
+        if len(req.chromosomes) != len(req.objectives) or not req.chromosomes:
+            raise HTTPException(status_code=422, detail="chromosomes and objectives must be non-empty and the same length")
+        try:
+            cfg = GAConfig(**req.ga)
+            cfg.validate()
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        pop = population_from_arrays(problem, req.chromosomes, req.objectives)
+        out, n_eval, seconds = evolve_from(problem, pop, cfg, req.generations, req.seed)
+        return EFSEvolveResponse(
+            chromosomes=[c.tolist() for c in out.chromosomes],
+            objectives=[float(v) for v in out.objectives],
+            n_evaluations=n_eval,
+            compute_seconds=seconds,
         )
 
     return app

@@ -12,6 +12,7 @@ import yaml
 
 from pga.core.ga import GAConfig, GAResult, run_sequential
 from pga.parallel.island_mp import ( IslandConfig, parse_migration_interval, run_island_multiprocessing,run_islands_serial,)
+from pga.parallel.efs import EFSConfig, run_efs, run_efs_process
 from pga.parallel.master_worker import ProcessPoolEvaluator, run_master_worker 
 from pga.problems.base import Problem
 from pga.problems.registry import build_problem
@@ -102,7 +103,43 @@ def run_from_config(cfg: dict, *, workers: int | None = None) -> tuple[Problem, 
         }
         return problem, bundled.result, extra
 
-    raise SystemExit(f"model={model!r} not implemented (sequential, master_worker, island)")
+    if model == "efs":
+        return _run_efs(cfg, problem, ga_cfg, par)
+
+    raise SystemExit(f"model={model!r} not implemented (sequential, master_worker, island, efs)")
+
+
+def efs_from_dict(data: dict) -> EFSConfig:
+    keys = {"fast_mutation", "slow_mutation", "sub_generations"}
+    return EFSConfig(**{k: data[k] for k in keys if k in data})
+
+
+def _run_efs(cfg: dict, problem: Problem, ga_cfg: GAConfig, par: dict) -> tuple[Problem, GAResult, dict]:
+    """Evolving Fast and Slow. ga.generations = generations each of the two GAs runs."""
+    efs = efs_from_dict(dict(cfg.get("efs") or {}))
+    backend = par.get("backend", "process")
+
+    if backend == "serial":
+        out = run_efs(problem, ga_cfg, efs)
+    elif backend == "process":
+        out = run_efs_process(problem, ga_cfg, efs)
+    elif backend == "http":
+        from pga.parallel.http_client import run_efs_http
+
+        out = run_efs_http(
+            problem, cfg["problem"], cfg.get("problem_params"), ga_cfg, efs, par["fast_url"], par["slow_url"]
+        )
+    else:
+        raise SystemExit(f"unknown parallel.backend {backend!r} for efs (serial | process | http)")
+
+    extra = {
+        "backend": f"efs_{backend}",
+        "workers": 2,
+        **efs.as_dict(),
+        "fast_share_mean": float(sum(out.fast_share) / len(out.fast_share)) if out.fast_share else 0.0,
+        "best_from_fast": float(out.best_from.count("fast") / len(out.best_from)) if out.best_from else 0.0,
+    }
+    return problem, out.result, extra
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -139,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
         "best_objective": result.best_objective,
         "known_optimum": getattr(problem, "known_optimum", None),
         "n_evaluations": result.n_evaluations,
-        "generations": len(result.history) - 1,
+        "generations": result.history[-1].generation if result.history else 0,
         "wall_seconds": result.wall_seconds,
         "timings": {k: round(v, 6) if isinstance(v, float) else v for k, v in result.timings.items()},
         **({"csv": str(args.output)} if args.output else {}),

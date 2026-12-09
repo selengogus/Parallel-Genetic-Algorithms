@@ -1,0 +1,14 @@
+name: E8_efs_tuning_rastrigin
+description: 'EFS tuning on rastrigin: fast mutation × slow mutation × sub-generation length G_in, at the same number
+  of evaluations as the tuned standard GA.'
+seeds: 10
+base:
+  model: efs
+  problem: rastrigin
+  problem_params: {n: 30}
+  ga: {population_size: 64, generations: 375, crossover_prob: 0.9, tournament_size: 2, elitism: 2}
+  parallel: {backend: serial}
+grid:
+  efs.slow_mutation: [0.005, 0.01]
+  efs.fast_mutation: [0.05, 0.2]
+  efs.sub_generations: [1, 5, 20]
