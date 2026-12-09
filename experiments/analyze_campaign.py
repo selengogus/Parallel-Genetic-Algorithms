@@ -6,10 +6,10 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
-import pandas as pd  # noqa: E402
-from scipy import stats  # noqa: E402
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from scipy import stats
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -439,7 +439,6 @@ def table_e8(res: Path) -> tuple[str, pd.DataFrame]:
         g = g.sort_values("mean", ascending=LOWER_IS_BETTER[prob])
         best, worst = g.iloc[0], g.iloc[-1]
         parts = dict(x.split("=") for x in best["variant"].split("/"))
-        # effect of G_in, averaged over the mutation rates
         d["G_in"] = d["variant"].str.extract(r"sub_generations=(\d+)").astype(int)
         by_gin = d.groupby("G_in")["best_objective"].mean()
         rows.append({
@@ -519,7 +518,6 @@ def efs_quality(res: Path, out: Path) -> tuple[str, pd.DataFrame]:
           "(0.5 = no difference; ≥0.71 large). Islands come from E4b (same seeds, same evaluations).\n\n")
     md += _md_table(t, {"p (Mann–Whitney)": ".2g", "p Holm": ".2g", "A12 (EFS better)": ".2f",
                         "median EFS": ".5g", "median other": ".5g"})
-    # who contributes: share of the merged population coming from the fast GA
     efs_rows = d[(d["model"] == "efs") & d.get("extra", pd.Series(dtype=str)).notna()] if "extra" in d else pd.DataFrame()
     if not efs_rows.empty:
         import json as _json
@@ -562,7 +560,7 @@ def efs_speed(res: Path, out: Path) -> tuple[str, pd.DataFrame]:
     time_cols = [f"T {label} [s]" for label in speed_cols]
     table = table[["problem", "T standard GA [s]", *speed_cols, *time_cols]]
 
-    fig, ax = plt.subplots(figsize=(7.2, 4.2))
+    fig, ax = plt.subplots(figsize=(8.0, 4.2))
     x = np.arange(len(probs))
     width = 0.24
     for i, (key, label) in enumerate(backends):
@@ -572,11 +570,11 @@ def efs_speed(res: Path, out: Path) -> tuple[str, pd.DataFrame]:
         bars = ax.bar(x + (i - 1) * width, vals, width - 0.03, color=colors[key], label=label, zorder=3)
         for rect, v in zip(bars, vals):
             ax.annotate(f"{v:.2f}×", (rect.get_x() + rect.get_width() / 2, v), xytext=(0, 3),
-                        textcoords="offset points", ha="center", fontsize=8, color=TEXT)
+                        textcoords="offset points", ha="center", fontsize=7.5, color=TEXT)
     ax.axhline(1, color=TEXT_2, linewidth=1, zorder=2)
     ax.axhline(2, color=TEXT_2, linestyle="--", linewidth=1.2, zorder=2)
-    ax.annotate("ideal with 2 machines", (x[-1] + 0.45, 2), xytext=(0, 4), textcoords="offset points",
-                ha="right", fontsize=9, color=TEXT_2)
+    ax.annotate("ideal with 2 machines", (x[0] - 0.4, 2), xytext=(0, 4), textcoords="offset points",
+                ha="left", fontsize=9, color=TEXT_2)
     ax.set_xticks(x, [PROBLEM_NAME.get(p, p) for p in probs])
     ax.set_ylim(0, 2.6)
     ax.set_ylabel("speedup per evaluation\nover the standard GA")
